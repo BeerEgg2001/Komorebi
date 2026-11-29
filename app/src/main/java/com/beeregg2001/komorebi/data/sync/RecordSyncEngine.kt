@@ -248,9 +248,10 @@ class RecordSyncEngine @Inject constructor(
         backendTransitionMutex.withLock {
             ownerInitialized.await()
             val oldBackend = settingsRepository.backendType.first()
-            val wasReady = _recordCacheReady.value
-            val previousOwner = ownerPrefs.getString("backend", null)
-            val previousPending = ownerPrefs.getBoolean("pending", false)
+            var wasReady = false
+            var previousOwner: String? = null
+            var previousPending = false
+            var previousStateCaptured = false
             switchingBackend = true
             try {
                 val active = jobMutex.withLock { activeSyncJob }
@@ -261,6 +262,11 @@ class RecordSyncEngine @Inject constructor(
                     val dictionary = dictionaryJob
                     dictionary?.cancel()
                     dictionary?.join()
+                    // 進行中の同期が確定した後の状態を切替失敗時の復元元にする。
+                    wasReady = _recordCacheReady.value
+                    previousOwner = ownerPrefs.getString("backend", null)
+                    previousPending = ownerPrefs.getBoolean("pending", false)
+                    previousStateCaptured = true
                     // 先に永続的に切替中を記録し、途中でプロセスが終了しても旧録画を公開しない。
                     check(ownerPrefs.edit().putBoolean("pending", true).commit()) {
                         "録画キャッシュ切替マーカーを保存できません。"
@@ -285,7 +291,7 @@ class RecordSyncEngine @Inject constructor(
                 // キャンセル時も可能な限り元の所有状態を復元する。
                 // 設定が部分保存済みならpendingを維持して旧録画を絶対に公開しない。
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                    if (settingsRepository.backendType.first() == oldBackend) {
+                    if (previousStateCaptured && settingsRepository.backendType.first() == oldBackend) {
                         val restored = ownerPrefs.edit()
                             .putString("backend", previousOwner)
                             .putBoolean("pending", previousPending).commit()
