@@ -250,6 +250,7 @@ class RecordSyncEngine @Inject constructor(
             val oldBackend = settingsRepository.backendType.first()
             val wasReady = _recordCacheReady.value
             val previousOwner = ownerPrefs.getString("backend", null)
+            val previousPending = ownerPrefs.getBoolean("pending", false)
             switchingBackend = true
             try {
                 val active = jobMutex.withLock { activeSyncJob }
@@ -287,7 +288,7 @@ class RecordSyncEngine @Inject constructor(
                     if (settingsRepository.backendType.first() == oldBackend) {
                         val restored = ownerPrefs.edit()
                             .putString("backend", previousOwner)
-                            .putBoolean("pending", false).commit()
+                            .putBoolean("pending", previousPending).commit()
                         _recordCacheReady.value = restored && wasReady
                     }
                 }
