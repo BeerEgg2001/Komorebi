@@ -93,8 +93,8 @@ class DtvProviderProxy @Inject constructor(
             Log.w("DtvProviderProxy", "getChannels is not implemented in active backend. Skipping.")
             ChannelApiResponse()
         } catch (e: Exception) {
-            Log.e("DtvProviderProxy", "Error fetching channels. Skipping.", e)
-            ChannelApiResponse()
+            Log.e("DtvProviderProxy", "Error fetching channels", e)
+            throw e
         }
     }
 

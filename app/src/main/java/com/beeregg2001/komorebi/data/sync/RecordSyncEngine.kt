@@ -357,7 +357,7 @@ class RecordSyncEngine @Inject constructor(
                             metaDao.upsert(currentMeta)
                         }
                         check(ownerPrefs.edit().putString("backend", syncBackend)
-                            .putBoolean("pending", false).commit()) {
+                            .putBoolean("pending", true).commit()) {
                             "録画キャッシュ初期化後の取得元保存に失敗しました。"
                         }
                     }

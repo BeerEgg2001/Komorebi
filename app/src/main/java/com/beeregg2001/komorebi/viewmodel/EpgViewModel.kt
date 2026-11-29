@@ -386,10 +386,10 @@ class EpgViewModel @OptIn(UnstableApi::class)
     }
 
     fun refreshEpgData(channelType: String? = null) {
-        epgJob?.cancel()
-        sliceJob?.cancel()
         val requestedType = channelType ?: _selectedBroadcastingType.value
         if (requestedType != _selectedBroadcastingType.value) return
+        epgJob?.cancel()
+        sliceJob?.cancel()
         displayedBroadcastingType = requestedType
         hasDisplayedDataForType = false
         epgJob = viewModelScope.launch {

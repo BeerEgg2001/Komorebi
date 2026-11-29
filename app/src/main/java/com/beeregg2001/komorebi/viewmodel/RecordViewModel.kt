@@ -190,10 +190,19 @@ class RecordViewModel @Inject constructor(
     fun fetchProgramDetail(videoId: Int) {
         detailFetchJob?.cancel()
         detailFetchJob = viewModelScope.launch(Dispatchers.IO) {
+            val generation = syncEngine.recordCacheGeneration.value
+            val backend = settingsRepository.backendType.first()
             delay(300)
-            if (!syncEngine.recordCacheReady.value) return@launch
+            if (!syncEngine.recordCacheReady.value ||
+                syncEngine.recordCacheGeneration.value != generation ||
+                settingsRepository.backendType.first() != backend) return@launch
             recordProvider.getRecordedProgram(videoId).onSuccess {
-                if (syncEngine.recordCacheReady.value) _programDetail.value = it
+                val backendAfterFetch = settingsRepository.backendType.first()
+                synchronized(syncEngine.recordPublicationLock) {
+                    if (syncEngine.recordCacheReady.value &&
+                        syncEngine.recordCacheGeneration.value == generation &&
+                        backendAfterFetch == backend) _programDetail.value = it
+                }
             }.onFailure { Log.e(TAG, "Failed to fetch program detail", it) }
         }
     }
@@ -230,13 +239,16 @@ class RecordViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             combine(
                 syncEngine.syncProgress.map { it.isSyncing }.distinctUntilChanged(),
-                syncEngine.recordCacheReady
-            ) { isSyncing, ready -> !isSyncing && ready }
+                syncEngine.recordCacheReady,
+                syncEngine.recordCacheGeneration,
+                settingsRepository.backendType
+            ) { isSyncing, ready, generation, backend ->
+                if (!isSyncing && ready) generation to backend else null
+            }
                 .distinctUntilChanged()
-                .collect { shouldLoad ->
-                    if (shouldLoad) {
-                        val generation = syncEngine.recordCacheGeneration.value
-                        val requestedBackend = settingsRepository.backendType.first()
+                .collect { owner ->
+                    if (owner != null) {
+                        val (generation, requestedBackend) = owner
                         val seriesList = programDao.getGroupedSeries()
                         val channelsList = programDao.getDistinctChannels()
                         if (syncEngine.recordCacheReady.value &&
@@ -259,9 +271,11 @@ class RecordViewModel @Inject constructor(
                                     }
                                 }
                             } else {
+                                val backendBeforePublication = settingsRepository.backendType.first()
                                 synchronized(syncEngine.recordPublicationLock) {
                                     if (syncEngine.recordCacheReady.value &&
-                                        syncEngine.recordCacheGeneration.value == generation)
+                                        syncEngine.recordCacheGeneration.value == generation &&
+                                        backendBeforePublication == requestedBackend)
                                         buildSeriesAndChannelMaps(seriesList, channelsList)
                                 }
                             }
@@ -531,12 +545,22 @@ class RecordViewModel @Inject constructor(
         }
         val generation = syncEngine.recordCacheGeneration.value
         val saved = historyRepository.getHistoryEntityById(programId, backend)
+        if (syncEngine.recordCacheGeneration.value != generation ||
+            settingsRepository.backendType.first() != backend) {
+            _historyResumeError.value = "バックエンドが変更されたため、履歴からの再生を中止しました。"
+            return null
+        }
         if (saved == null) {
             _historyResumeError.value = "視聴履歴が見つかりません。"
             return null
         }
         val entity = if (syncEngine.recordCacheReady.value)
             programDao.getById(programId) else null
+        if (syncEngine.recordCacheGeneration.value != generation ||
+            settingsRepository.backendType.first() != backend) {
+            _historyResumeError.value = "バックエンドが変更されたため、履歴からの再生を中止しました。"
+            return null
+        }
         // 同じバックエンドの履歴と確認できれば、Roomに未同期でも元サーバーの
         // 詳細APIで実体を確認する。IDが他backendの録画を指す推測再生はしない。
         val remote = if (entity == null) {

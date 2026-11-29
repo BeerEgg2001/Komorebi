@@ -22,10 +22,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
 import java.text.Normalizer
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import javax.inject.Inject
@@ -55,6 +57,43 @@ class EpgRepository @Inject constructor(
     private val settingsRepository: com.beeregg2001.komorebi.data.SettingsRepository
 ) {
     private val memoryCache = ConcurrentHashMap<String, List<EpgChannelWrapper>>()
+    private val cacheRequestCounter = AtomicLong()
+    private val latestCacheRequest = ConcurrentHashMap<String, Long>()
+    private val cacheWriteLocks = ConcurrentHashMap<String, Mutex>()
+
+    private fun beginCacheRequest(key: String): Long = cacheRequestCounter.incrementAndGet().also { id ->
+        latestCacheRequest.merge(key, id) { old, newer -> maxOf(old, newer) }
+    }
+
+    private suspend fun publishCacheIfCurrent(
+        key: String, backend: String, requestId: Long,
+        channels: List<EpgChannelWrapper>, persist: Boolean
+    ): Boolean {
+        val lock = cacheWriteLocks.getOrPut(key) { Mutex() }
+        lock.lock()
+        try {
+            if (latestCacheRequest[key] != requestId ||
+                settingsRepository.backendType.first() != backend) return false
+            memoryCache[key] = channels
+            if (persist) saveToFileCache(key, channels)
+            return true
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private suspend fun saveCacheIfCurrent(
+        key: String, backend: String, requestId: Long, channels: List<EpgChannelWrapper>
+    ) {
+        val lock = cacheWriteLocks.getOrPut(key) { Mutex() }
+        lock.lock()
+        try {
+            if (latestCacheRequest[key] == requestId &&
+                settingsRepository.backendType.first() == backend) saveToFileCache(key, channels)
+        } finally {
+            lock.unlock()
+        }
+    }
 
     // ==========================================
     // ★ 高速ファイルキャッシュ処理
@@ -242,6 +281,7 @@ class EpgRepository @Inject constructor(
     ) {
         val requestBackend = settingsRepository.backendType.first()
         val cacheKey = requestBackend + "_" + channelType
+        val requestId = beginCacheRequest(cacheKey)
         if (memoryCache.containsKey(cacheKey)) return
 
         var isFreshCacheAvailable = false
@@ -249,8 +289,7 @@ class EpgRepository @Inject constructor(
         // ★修正: DBではなくファイルから読み込む
         val cachedData = readFromFileCache(cacheKey)
         if (cachedData != null) {
-            if (settingsRepository.backendType.first() != requestBackend) return
-            memoryCache[cacheKey] = cachedData
+            if (!publishCacheIfCurrent(cacheKey, requestBackend, requestId, cachedData, false)) return
 
             val oneDayLater = System.currentTimeMillis() + (24 * 60 * 60 * 1000)
             val isFresh = cachedData.flatMap { it.programs }.any {
@@ -279,11 +318,7 @@ class EpgRepository @Inject constructor(
                 endTime = endStr,
                 channelType = channelType
             )
-            if (settingsRepository.backendType.first() != requestBackend) return
-            memoryCache[cacheKey] = channels
-
-            // ★修正: ファイルへ保存する
-            saveToFileCache(cacheKey, channels)
+            publishCacheIfCurrent(cacheKey, requestBackend, requestId, channels, true)
 
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -300,6 +335,7 @@ class EpgRepository @Inject constructor(
     ): Flow<Result<List<EpgChannelWrapper>>> = flow {
         val requestBackend = settingsRepository.backendType.first()
         val cacheKey = requestBackend + "_" + channelType
+        val requestId = beginCacheRequest(cacheKey)
         if (settingsRepository.backendType.first() != requestBackend) return@flow
 
         memoryCache[cacheKey]?.let { emit(Result.success(it)) }
@@ -308,8 +344,7 @@ class EpgRepository @Inject constructor(
             // ★修正: DBではなくファイルから読み込む
             val cachedData = readFromFileCache(cacheKey)
             if (cachedData != null) {
-                if (settingsRepository.backendType.first() != requestBackend) return@flow
-                memoryCache[cacheKey] = cachedData
+                if (!publishCacheIfCurrent(cacheKey, requestBackend, requestId, cachedData, false)) return@flow
                 emit(Result.success(cachedData))
             }
         }
@@ -326,18 +361,18 @@ class EpgRepository @Inject constructor(
                 channelType = channelType
             )
 
-            if (settingsRepository.backendType.first() != requestBackend) return@flow
-            memoryCache[cacheKey] = channels
+            if (!publishCacheIfCurrent(cacheKey, requestBackend, requestId, channels, false)) return@flow
             emit(Result.success(channels))
 
             CoroutineScope(Dispatchers.IO).launch {
-                // ★修正: ファイルへ保存する
-                saveToFileCache(cacheKey, channels)
+                saveCacheIfCurrent(cacheKey, requestBackend, requestId, channels)
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.e("EPG", "Fetch Error: $startTime to $endTime", e)
-            if (memoryCache[cacheKey] == null) emit(Result.failure(e))
+            if (latestCacheRequest[cacheKey] == requestId &&
+                settingsRepository.backendType.first() == requestBackend &&
+                memoryCache[cacheKey] == null) emit(Result.failure(e))
         }
     }
 
