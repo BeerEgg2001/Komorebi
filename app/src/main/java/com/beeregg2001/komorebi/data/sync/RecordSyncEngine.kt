@@ -318,8 +318,8 @@ class RecordSyncEngine @Inject constructor(
             // バックエンド切替と同じ排他を取得した後に、所有者と完全同期要否を確定する。
             if (switchingBackend) return@withLock
             val syncBackend = settingsRepository.backendType.first()
-                val owned = ownerPrefs.getString("backend", null) == syncBackend &&
-                !ownerPrefs.getBoolean("pending", false)
+            // pending は公開を禁止するが、同じ取得元の未完了ページは再開できる。
+            val owned = ownerPrefs.getString("backend", null) == syncBackend
             val performFullSync = forceFullSync || !owned
             // 通常同期でも旧辞書処理の終了を待ってから新世代へ進む。
             // join中に同期自体がキャンセルされた場合は旧辞書の終了通知を妨げない。
