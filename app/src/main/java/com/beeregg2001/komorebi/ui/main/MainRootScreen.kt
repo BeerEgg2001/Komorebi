@@ -168,6 +168,7 @@ fun MainRootScreen(
                         state.isPlayerMiniListOpen = false; state.playerIsSubMenuOpen = false
                         state.isPlayerSubMenuOpen = false; state.isPlayerSceneSearchOpen = false
                         state.isMiniPlayerMode = false
+                        state.hasAppliedStartupChannel = true
                         state.selectedChannel = target; state.lastSelectedChannelId = target.id
                         homeViewModel.saveLastChannel(target); state.isReturningFromPlayer = false
                     }
@@ -443,16 +444,18 @@ fun MainRootScreen(
                         flatChannels.find { it.id == id }
                     } ?: flatChannels.first()
                 } else flatChannels.find { it.id == startupChannelSetting } ?: flatChannels.first()
-                recordedSelectionEpoch.intValue++
-                state.selectedChannel = targetChannel
-                state.isBaseballMode = false
-                state.lastSelectedChannelId = targetChannel.id
-                state.lastSelectedProgramId = null
-                homeViewModel.saveLastChannel(targetChannel)
-                state.isReturningFromPlayer = false
-                val liveIndex = tabs.indexOf("ライブ")
-                if (liveIndex != -1) state.currentTabIndex = liveIndex
-                state.isUiReady = true
+                if (!state.hasAppliedStartupChannel && state.selectedChannel == null) {
+                    recordedSelectionEpoch.intValue++
+                    state.selectedChannel = targetChannel
+                    state.isBaseballMode = false
+                    state.lastSelectedChannelId = targetChannel.id
+                    state.lastSelectedProgramId = null
+                    homeViewModel.saveLastChannel(targetChannel)
+                    state.isReturningFromPlayer = false
+                    val liveIndex = tabs.indexOf("ライブ")
+                    if (liveIndex != -1) state.currentTabIndex = liveIndex
+                    state.isUiReady = true
+                }
             }
             state.hasAppliedStartupChannel = true
         }
