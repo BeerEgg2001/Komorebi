@@ -215,12 +215,21 @@ class LivePlayerViewModel @Inject constructor(
     private var mainCurrentEncoding = StreamEncoding.fromValue("h264")
     private var mainAutoRetryCount = 0
 
+    // ★ 追加: 再生試行(playMainChannelの呼び出し)ごとの番号と、エラー処理を済ませた試行の番号。
+    // 同じ試行で届いた2つ目以降のエラーを無視するために使う(handleMainError参照)
+    private var mainAttemptId = 0
+    private var mainErrorHandledAttemptId = -1
+
     private var dualCurrentSource = StreamSource.KONOMITV
     private var dualIsEdcbDirect = false
     private var dualCurrentChannel: Channel? = null
     private var dualCurrentQuality: StreamQuality? = null
     private var dualCurrentEncoding = StreamEncoding.fromValue("h264")
     private var dualAutoRetryCount = 0
+
+    // ★ 追加: サブ画面側の再生試行の番号(メイン側と同じ用途)
+    private var dualAttemptId = 0
+    private var dualErrorHandledAttemptId = -1
 
     init {
         viewModelScope.launch {
@@ -515,6 +524,15 @@ class LivePlayerViewModel @Inject constructor(
                 return@launch
             }
 
+            // ★ 追加: KonomiTVのライブで実際にチューナーの起動に失敗すると、SSEのOffline通知と
+            // プレイヤーのエラー(データが届かないままストリームが閉じる)が同じ再生試行で両方届く。
+            // 従来はそれぞれが自動再試行を始めていたため、再試行が二重に走って回数も2倍の速さで消費され、
+            // 最後に届いた方(英語の内部メッセージのことが多い)が表示されていた。
+            // 1回の再生試行につきエラー処理は1回だけ行う。上のEDCB HLSの404待機は同じ試行の中で
+            // prepare()し直すため、この判定より前に置いている
+            if (mainErrorHandledAttemptId == mainAttemptId) return@launch
+            mainErrorHandledAttemptId = mainAttemptId
+
             // ★ 追加: KonomiTVのOriginal画質(ライブ)はmasterブランチでのみ対応しており、
             // 正式リリース版では 422 Unprocessable Entity で拒否される。バージョン文字列だけでは
             // masterと正式リリースを区別できないため、実際に拒否されたことを検知して以後隠す
@@ -608,6 +626,10 @@ class LivePlayerViewModel @Inject constructor(
                 return@launch
             }
 
+            // ★ 追加: メイン側(handleMainError)と同じく、1回の再生試行につきエラー処理は1回だけ行う
+            if (dualErrorHandledAttemptId == dualAttemptId) return@launch
+            dualErrorHandledAttemptId = dualAttemptId
+
             // ★ 追加: KonomiTVのOriginal画質(ライブ)はmasterブランチでのみ対応しており、
             // 正式リリース版では 422 Unprocessable Entity で拒否される。バージョン文字列だけでは
             // masterと正式リリースを区別できないため、実際に拒否されたことを検知して以後隠す
@@ -671,6 +693,8 @@ class LivePlayerViewModel @Inject constructor(
         if (channel.displayChannelId.isBlank() || channel.displayChannelId == "null") return
         if (mainCurrentChannel?.id != channel.id) setMainSubtitleLanguage(1)
         recordSyncEngine.setThrottled(true)
+        // ★ 追加: 自動再試行を含め、呼び出しごとに新しい再生試行として番号を進める
+        mainAttemptId++
         if (!isAutoRetry) {
             mainAutoRetryCount = 0; _mainPlayerError.value = null
         }
@@ -798,6 +822,8 @@ class LivePlayerViewModel @Inject constructor(
         if (channel.displayChannelId.isBlank() || channel.displayChannelId == "null") return
         if (dualCurrentChannel?.id != channel.id) setDualSubtitleLanguage(1)
         recordSyncEngine.setThrottled(true)
+        // ★ 追加: 自動再試行を含め、呼び出しごとに新しい再生試行として番号を進める
+        dualAttemptId++
         if (!isAutoRetry) dualAutoRetryCount = 0
         dualCurrentChannel = channel; dualCurrentSource = source; dualIsEdcbDirect =
             isEdcbDirect; dualCurrentQuality = quality
@@ -1252,6 +1278,14 @@ class LivePlayerViewModel @Inject constructor(
                             val json = JSONObject(data)
                             val status = json.optString("status", "Unknown")
                             val detail = json.optString("detail", AppStrings.STATUS_LOADING)
+                            // ★ 修正: 接続直後のinitial_updateは前回の試行の結果を含みうる。KonomiTVは
+                            // チャンネル+画質ごとにライブストリームの状態を次の接続まで保持するため、前回
+                            // チューナーの起動に失敗(E-02E等)していると、今回の再生要求がサーバーに届く前に
+                            // その失敗(Offline)が届き、新しいエラーとして扱って再生を止めていた。再生要求が
+                            // 一度も届かないため状態は失敗のまま残り、同じチャンネル+画質では再試行しても
+                            // 毎回同じエラーになっていた。公式のWebクライアントと同様に、initial_updateの
+                            // Offlineは無視し、status_update以降のOfflineだけをエラーとして扱う
+                            if (type == "initial_update" && status == "Offline") return@launch
                             _mainSseStatus.value = status
                             _mainSseDetail.value = if (detail.contains("OnAirです")) "" else detail
                             if (status == "Error" || (status == "Offline" && (detail.contains("失敗") || detail.contains(
@@ -1334,6 +1368,9 @@ class LivePlayerViewModel @Inject constructor(
                         try {
                             val json = JSONObject(data)
                             val status = json.optString("status", "Unknown")
+                            // ★ 修正: メイン側(startMainSse)と同じく、initial_updateのOfflineは前回の
+                            // 試行の結果のことがあるため無視する
+                            if (type == "initial_update" && status == "Offline") return@launch
                             _dualSseStatus.value = status
                             _dualSseDetail.value =
                                 json.optString("detail", AppStrings.STATUS_LOADING)
