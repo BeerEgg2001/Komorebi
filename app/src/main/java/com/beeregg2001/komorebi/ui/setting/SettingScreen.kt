@@ -48,6 +48,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import java.time.LocalTime
+import kotlinx.coroutines.withContext
+import com.beeregg2001.komorebi.common.restartApp
 
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -628,24 +630,37 @@ fun SettingsScreen(
                             prefs.allowSelfSignedCert,
                             {
                                 val turningOn = !prefs.allowSelfSignedCert
-                                uiState.activeDialog = SettingDialogState.ConfirmClear(
-                                    title = if (turningOn) {
-                                        AppStrings.CERT_CONFIRM_ON_TITLE
-                                    } else {
-                                        AppStrings.CERT_CONFIRM_OFF_TITLE
-                                    },
-                                    message = if (turningOn) {
-                                        AppStrings.CERT_CONFIRM_ON_MESSAGE
-                                    } else {
-                                        AppStrings.CERT_CONFIRM_OFF_MESSAGE
-                                    }
-                                ) {
-                                    scope.launch(Dispatchers.IO) {
-                                        repository.saveBoolean(
-                                            SettingsRepository.ALLOW_SELF_SIGNED_CERT,
-                                            turningOn
+                                // 保存してから再起動を促す。保存の完了を待たずにプロセスを
+                                // 終えると DataStore への書き込みが失われるため、必ず待つ。
+                                val saveThenOfferRestart: () -> Unit = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            repository.saveBoolean(
+                                                SettingsRepository.ALLOW_SELF_SIGNED_CERT,
+                                                turningOn
+                                            )
+                                        }
+                                        uiState.activeDialog = SettingDialogState.ConfirmClear(
+                                            title = AppStrings.RESTART_CONFIRM_TITLE,
+                                            message = AppStrings.RESTART_CONFIRM_MESSAGE,
+                                            onConfirm = { restartApp(context) },
+                                            confirmButtonText = AppStrings.RESTART_CONFIRM_BUTTON,
+                                            cancelButtonText = AppStrings.RESTART_LATER_BUTTON
                                         )
                                     }
+                                }
+                                if (turningOn) {
+                                    // 有効にするときだけ確認を挟む。証明書を確認しなくなる、
+                                    // つまり安全側から外れる変更なので、内容を読んでから選べるようにする。
+                                    uiState.activeDialog = SettingDialogState.ConfirmClear(
+                                        title = AppStrings.CERT_CONFIRM_ON_TITLE,
+                                        message = AppStrings.CERT_CONFIRM_ON_MESSAGE,
+                                        onConfirm = saveThenOfferRestart,
+                                        confirmButtonText = AppStrings.CERT_CONFIRM_ON_BUTTON
+                                    )
+                                } else {
+                                    // 無効に戻すのは安全側への変更なので、確認は挟まず保存する。
+                                    saveThenOfferRestart()
                                 }
                             },
                             itemFocusRequesters[1][10],
@@ -1254,9 +1269,11 @@ fun SettingsScreen(
             is SettingDialogState.ConfirmClear -> ConfirmClearDialog(
                 state.title,
                 state.message,
-                if (state.title.contains("警告")) "有効にする" else "削除",
+                state.confirmButtonText
+                    ?: if (state.title.contains("警告")) "有効にする" else "削除",
                 { state.onConfirm(); closeDialog() },
-                { closeDialog() })
+                { closeDialog() },
+                state.cancelButtonText ?: AppStrings.BUTTON_CANCEL)
 
             is SettingDialogState.Licenses -> OpenSourceLicensesScreen(onBack = { closeDialog() })
             is SettingDialogState.DeviceCapabilities -> DeviceCapabilitiesScreen(onBack = { closeDialog() })

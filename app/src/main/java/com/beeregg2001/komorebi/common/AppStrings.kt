@@ -230,16 +230,19 @@ object AppStrings {
         "設定 > セキュリティ の「自己署名証明書を許可する」をONにしてから、アプリを再起動してください。\n\n" +
         "※1.1.x までは証明書を確認せずに接続していました。"
     const val CERT_NOTICE_CONFIRM = "閉じる"
-    const val CERT_RESTART_REQUIRED = "変更を反映するにはアプリを再起動してください"
     const val CERT_CONFIRM_ON_TITLE = "自己署名証明書を許可しますか？"
     const val CERT_CONFIRM_ON_MESSAGE = "サーバーの証明書を確認せずに接続するようになります。" +
         "自己署名証明書を使っているサーバーへ接続できるようになりますが、" +
-        "通信相手が本物かを確かめられなくなります。信頼できるネットワークでのみ有効にしてください。\n\n" +
-        "変更を反映するにはアプリを再起動してください。"
-    const val CERT_CONFIRM_OFF_TITLE = "自己署名証明書の許可を解除しますか？"
-    const val CERT_CONFIRM_OFF_MESSAGE = "サーバーの証明書を確認するようになります。\n\n" +
-        "自己署名証明書を使っているサーバーへは接続できなくなります。\n\n" +
-        "変更を反映するにはアプリを再起動してください。"
+        "通信相手が本物かを確かめられなくなります。信頼できるネットワークでのみ有効にしてください。"
+    const val CERT_CONFIRM_ON_BUTTON = "有効にする"
+
+    // 設定変更を反映するための再起動の確認。
+    // OkHttpClient は組み立てる時点で証明書の扱いが決まるため、作り直さないと反映されない。
+    const val RESTART_CONFIRM_TITLE = "アプリを再起動しますか？"
+    const val RESTART_CONFIRM_MESSAGE = "変更した設定は、アプリを再起動すると反映されます。\n\n" +
+        "「あとで」を選んだ場合は、次にアプリを起動したときから反映されます。"
+    const val RESTART_CONFIRM_BUTTON = "今すぐ再起動"
+    const val RESTART_LATER_BUTTON = "あとで"
     const val SETTINGS_PLACEHOLDER_CF_CLIENT_ID =
         "例: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.access"
     const val SETTINGS_PLACEHOLDER_CF_CLIENT_SECRET =
