@@ -153,10 +153,13 @@ class LivePlayerState(
                 if (!isActionDown) return true
 
                 when (keyCode) {
-                    android.view.KeyEvent.KEYCODE_DPAD_UP -> lCropY -= 2f
-                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> lCropY += 2f
-                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> lCropX -= 2f
-                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> lCropX += 2f
+                    // ★ 修正: 以前は範囲制限が無く、押し続けると映像を画面外まで飛ばせてしまい、
+                    // 戻すには逆方向へ同じ回数押すしかなかった。録画再生側と同じ範囲に揃える。
+                    // 刻み幅 (2f) はライブ側の従来値のまま。
+                    android.view.KeyEvent.KEYCODE_DPAD_UP -> lCropY = (lCropY - 2f).coerceIn(-100f, 100f)
+                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> lCropY = (lCropY + 2f).coerceIn(-100f, 100f)
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> lCropX = (lCropX - 2f).coerceIn(-100f, 100f)
+                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> lCropX = (lCropX + 2f).coerceIn(-100f, 100f)
                     android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> {
                         lCropZoom = when {
                             lCropZoom < 125f -> 125f
