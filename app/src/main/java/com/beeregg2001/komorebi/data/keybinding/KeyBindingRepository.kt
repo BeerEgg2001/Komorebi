@@ -1,0 +1,155 @@
+package com.beeregg2001.komorebi.data.keybinding
+
+import android.content.Context
+import android.util.Log
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.beeregg2001.komorebi.data.dataStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import org.json.JSONObject
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * 論理アクション ([KeyAction]) と keyCode の対応を保持する。
+ *
+ * 保存形式はアクション名をキーにした JSON を1つの Preferences キーへ入れる。
+ * アクションごとに Preferences キーを増やすと、アクションを足すたびに
+ * SettingsRepository 側が膨らんでいくため。
+ *
+ * ```json
+ * {"CHANNEL_UP": [166], "OPEN_GUIDE": [172]}
+ * ```
+ *
+ * **既定値は保存しない。** 保存済みの JSON に無いアクションは [KeyAction.defaultKeyCodes] を使う。
+ * こうしておくと、あとから既定値を変えたときに「一度も設定していない利用者」には
+ * 新しい既定値がそのまま反映される。
+ *
+ * 設計の詳細は docs/design/key_binding.md を参照。
+ */
+@Singleton
+class KeyBindingRepository @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
+    companion object {
+        private const val TAG = "KeyBindingRepository"
+
+        val KEY_BINDINGS = stringPreferencesKey("key_bindings")
+
+        /**
+         * どのアクションにも割り当てられていないキーが押されたときの keyCode。
+         * 利用者が自分のリモコンの keyCode を自力で調べられるよう、設定画面に出す。
+         */
+        val LAST_UNASSIGNED_KEY_CODE = intPreferencesKey("last_unassigned_key_code")
+    }
+
+    private fun parse(json: String?): Map<KeyAction, Set<Int>> {
+        if (json.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(json)
+            buildMap {
+                for (key in obj.keys()) {
+                    // 削除されたアクション名が残っていても無視する
+                    val action = KeyAction.entries.firstOrNull { it.name == key } ?: continue
+                    val arr = obj.optJSONArray(key) ?: continue
+                    val codes = buildSet { for (i in 0 until arr.length()) add(arr.getInt(i)) }
+                    if (codes.isNotEmpty()) put(action, codes)
+                }
+            }
+        }.onFailure {
+            // 壊れた JSON を読んでアプリが落ちるより、既定値へ倒したほうが被害が小さい
+            Log.w(TAG, "key_bindings の読み込みに失敗したため既定値を使う", it)
+        }.getOrDefault(emptyMap())
+    }
+
+    /** 保存済みの割り当て。既定値は含まない。 */
+    private val storedBindings: Flow<Map<KeyAction, Set<Int>>> =
+        context.dataStore.data.map { parse(it[KEY_BINDINGS]) }
+
+    /** 既定値に保存済みの割り当てを重ねた、実際に使われる対応表。 */
+    val bindings: Flow<Map<KeyAction, Set<Int>>> = storedBindings.map { stored ->
+        KeyAction.entries.associateWith { stored[it] ?: it.defaultKeyCodes }
+    }
+
+    val lastUnassignedKeyCode: Flow<Int?> =
+        context.dataStore.data.map { it[LAST_UNASSIGNED_KEY_CODE] }
+
+    /**
+     * keyCode を解決して [KeyBindingResolver] を得る。
+     *
+     * 画面側はキー入力のたびに Flow を読むわけにいかないので、
+     * 一度解決したものを保持して使う。
+     */
+    suspend fun resolver(): KeyBindingResolver = KeyBindingResolver(bindings.first())
+
+    /**
+     * [action] に [keyCode] を割り当てる。
+     *
+     * 同じ keyCode が別のアクションに割り当てられていた場合は、そちらから取り除く。
+     * 1つのキーが2つのアクションを兼ねると、どちらが動くか利用者に説明できないため。
+     */
+    suspend fun assign(action: KeyAction, keyCode: Int) {
+        context.dataStore.edit { prefs ->
+            val current = parse(prefs[KEY_BINDINGS]).toMutableMap()
+            // 既定値しか持たないアクションも、競合解消のために明示的に書き出す必要がある
+            for (a in KeyAction.entries) if (a !in current) current[a] = a.defaultKeyCodes
+
+            for ((a, codes) in current.toMap()) {
+                if (a != action && keyCode in codes) current[a] = codes - keyCode
+            }
+            current[action] = setOf(keyCode)
+
+            prefs[KEY_BINDINGS] = JSONObject().apply {
+                for ((a, codes) in current) put(a.name, org.json.JSONArray(codes.toList()))
+            }.toString()
+        }
+    }
+
+    /** [action] の割り当てを消し、既定値に戻す。 */
+    suspend fun resetToDefault(action: KeyAction) {
+        context.dataStore.edit { prefs ->
+            val current = parse(prefs[KEY_BINDINGS]).toMutableMap()
+            current.remove(action)
+            prefs[KEY_BINDINGS] = JSONObject().apply {
+                for ((a, codes) in current) put(a.name, org.json.JSONArray(codes.toList()))
+            }.toString()
+        }
+    }
+
+    /** すべての割り当てを消し、既定値に戻す。 */
+    suspend fun resetAll() {
+        context.dataStore.edit { it.remove(KEY_BINDINGS) }
+    }
+
+    suspend fun recordUnassignedKey(keyCode: Int) {
+        context.dataStore.edit { it[LAST_UNASSIGNED_KEY_CODE] = keyCode }
+    }
+}
+
+/**
+ * keyCode から論理アクションを引くための、解決済みの対応表。
+ *
+ * キー入力のたびに DataStore を読むことはできないので、
+ * 画面側はこれを保持して使う。
+ */
+class KeyBindingResolver(private val bindings: Map<KeyAction, Set<Int>>) {
+    private val byKeyCode: Map<Int, KeyAction> = buildMap {
+        for ((action, codes) in bindings) for (code in codes) put(code, action)
+    }
+
+    fun actionOf(keyCode: Int): KeyAction? = byKeyCode[keyCode]
+
+    fun keyCodesOf(action: KeyAction): Set<Int> = bindings[action] ?: action.defaultKeyCodes
+
+    /** そのアクションに1つでもキーが割り当てられているか。UI の出し分けに使う。 */
+    fun isAssigned(action: KeyAction): Boolean = keyCodesOf(action).isNotEmpty()
+
+    companion object {
+        /** 既定値だけの対応表。DataStore を読む前の初期値として使う。 */
+        val DEFAULT = KeyBindingResolver(KeyAction.entries.associateWith { it.defaultKeyCodes })
+    }
+}

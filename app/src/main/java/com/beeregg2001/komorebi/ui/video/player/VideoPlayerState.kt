@@ -14,6 +14,13 @@ import androidx.compose.ui.input.key.*
 import com.beeregg2001.komorebi.data.model.StreamEncoding
 import com.beeregg2001.komorebi.data.model.StreamQuality
 import com.beeregg2001.komorebi.data.model.AudioMode
+import com.beeregg2001.komorebi.data.keybinding.KeyBindingResolver
+import com.beeregg2001.komorebi.data.keybinding.KeyAction
+import dagger.hilt.android.EntryPointAccessors
+import com.beeregg2001.komorebi.di.KeyBindingEntryPoint
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.LaunchedEffect
+import android.util.Log
 
 enum class LCropMode { HIDDEN, MENU, DIRECT_ADJUST }
 enum class ZoomOrigin { TopLeft, TopRight, BottomLeft, BottomRight }
@@ -28,6 +35,15 @@ data class ChapterInfo(
 
 @Stable
 class VideoPlayerState {
+    /**
+     * keyCode と論理アクションの対応。
+     *
+     * DataStore から読み込むまでは既定値を使う。起動直後にキーを押されても
+     * 標準的な keyCode なら効く (既定値が従来のハードコードと同じ対応を持つ) ため、
+     * 読み込み待ちで操作を取りこぼすことがない。
+     */
+    var keyBindings by mutableStateOf(KeyBindingResolver.DEFAULT)
+
     // 再生設定
     var currentAudioMode by mutableStateOf(AudioMode.MAIN)
     var currentSpeed by mutableFloatStateOf(1.0f)
@@ -164,14 +180,16 @@ class VideoPlayerState {
 
         if (isSubOverlayOpen) return false
 
-        val isMediaRewind = keyCode == NativeKeyEvent.KEYCODE_MEDIA_REWIND
-        val isMediaFastForward = keyCode == NativeKeyEvent.KEYCODE_MEDIA_FAST_FORWARD
-        val isPreviousChapterKey = keyCode == NativeKeyEvent.KEYCODE_MEDIA_PREVIOUS ||
-                keyCode == NativeKeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD ||
-                keyCode == NativeKeyEvent.KEYCODE_MEDIA_STEP_BACKWARD
-        val isNextChapterKey = keyCode == NativeKeyEvent.KEYCODE_MEDIA_NEXT ||
-                keyCode == NativeKeyEvent.KEYCODE_MEDIA_SKIP_FORWARD ||
-                keyCode == NativeKeyEvent.KEYCODE_MEDIA_STEP_FORWARD
+        // ★ 修正: 生の keyCode で直接分岐するのをやめ、論理アクション経由にした。
+        // 機種ごとに違う keyCode へ実装側で追従するのは原理的に無理があるため、
+        // keyCode とアクションの対応は KeyBindingRepository が持ち、利用者が変えられる。
+        // 既定値は従来ここに書かれていた keyCode をそのまま引き継いでいるので挙動は変わらない。
+        // 詳細は docs/design/key_binding.md を参照。
+        val keyAction = keyBindings.actionOf(keyCode)
+        val isMediaRewind = keyAction == KeyAction.SEEK_BACKWARD
+        val isMediaFastForward = keyAction == KeyAction.SEEK_FORWARD
+        val isPreviousChapterKey = keyAction == KeyAction.CHAPTER_PREV
+        val isNextChapterKey = keyAction == KeyAction.CHAPTER_NEXT
 
         if (isPreviousChapterKey || isNextChapterKey) {
             if (isActionDown && !isMediaSeekLongPressHandled) {
@@ -215,7 +233,7 @@ class VideoPlayerState {
         // PLAY_PAUSE はトグル、PLAY / PAUSE は方向が決まっているキーなので個別に扱う。
         // (Bluetooth キーボード等は PLAY と PAUSE を別々に送ってくるため、
         //  トグル扱いにすると「再生中に Play を押すと一時停止する」逆転が起きる)
-        if (keyCode == NativeKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+        if (keyAction == KeyAction.PLAY_PAUSE) {
             if (isActionUp) {
                 onShowControlsChange(true)
                 togglePlayPause(exoPlayerIsPlaying)
@@ -224,7 +242,7 @@ class VideoPlayerState {
             return true
         }
 
-        if (keyCode == NativeKeyEvent.KEYCODE_MEDIA_PLAY) {
+        if (keyAction == KeyAction.PLAY) {
             if (isActionUp) {
                 onShowControlsChange(true)
                 if (!exoPlayerIsPlaying) {
@@ -235,7 +253,7 @@ class VideoPlayerState {
             return true
         }
 
-        if (keyCode == NativeKeyEvent.KEYCODE_MEDIA_PAUSE) {
+        if (keyAction == KeyAction.PAUSE) {
             if (isActionUp) {
                 onShowControlsChange(true)
                 if (exoPlayerIsPlaying) {
@@ -246,7 +264,7 @@ class VideoPlayerState {
             return true
         }
 
-        if (keyCode == NativeKeyEvent.KEYCODE_MEDIA_STOP) {
+        if (keyAction == KeyAction.STOP) {
             if (isActionDown) {
                 onShowControlsChange(true)
                 isPlayerPlaying = false
@@ -400,5 +418,22 @@ class VideoPlayerState {
 
 @Composable
 fun rememberVideoPlayerState(): VideoPlayerState {
-    return remember { VideoPlayerState() }
+    val state = remember { VideoPlayerState() }
+
+    // ★ 追加: キー割り当てを読み込んで反映する。
+    // Flow を購読しているため、設定画面で割り当てを変えると再起動せずに反映される
+    // (OkHttpClient のように組み立て時点で確定するものとは違い、毎回引き直せるため)。
+    val context = LocalContext.current
+    LaunchedEffect(context) {
+        runCatching {
+            EntryPointAccessors.fromApplication(
+                context.applicationContext,
+                KeyBindingEntryPoint::class.java
+            ).keyBindingRepository().bindings.collect { state.keyBindings = KeyBindingResolver(it) }
+        }.onFailure {
+            // 読み込めなくても既定値で動くので、再生そのものは止めない
+            Log.w("VideoPlayerState", "キー割り当ての読み込みに失敗したため既定値を使う", it)
+        }
+    }
+    return state
 }
