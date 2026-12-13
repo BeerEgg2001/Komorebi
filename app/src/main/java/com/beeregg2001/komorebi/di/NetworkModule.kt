@@ -31,17 +31,30 @@ import javax.net.ssl.X509TrustManager
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
 
-    private fun trustAllClient(builder: OkHttpClient.Builder): OkHttpClient.Builder {
-        val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-        })
-        val sslContext = SSLContext.getInstance("TLS").apply {
-            init(null, trustAllCerts, SecureRandom())
+    // ★ 修正: 以前はここで必ず全証明書を信頼していた。
+    // もともとは Fire OS 7 のルート証明書問題を回避するための措置だったが、
+    // network_security_config.xml へ ISRG Root X1 / GTS Root R4 を追加した時点で役目を終えている
+    // (Fire TV Stick 4K Max 第1世代で、検証を有効にしたまま接続できることを確認済み)。
+    // 現在は「自己署名証明書を許可する」設定が有効なときだけ省略する。
+    // 検証を省略するとホスト名の照合も意味をなさないため、両方まとめて外す。
+    // 経緯と判断の根拠は docs/design/tls_trust.md を参照。
+    private fun applyTls(
+        builder: OkHttpClient.Builder,
+        allowSelfSignedCert: Boolean
+    ): OkHttpClient.Builder {
+        if (allowSelfSignedCert) {
+            val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+                override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
+            })
+            val sslContext = SSLContext.getInstance("TLS").apply {
+                init(null, trustAllCerts, SecureRandom())
+            }
+            builder.sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as X509TrustManager)
+                .hostnameVerifier { _, _ -> true }
         }
-        return builder.sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as X509TrustManager)
-            .hostnameVerifier { _, _ -> true }
+        return builder
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
@@ -53,26 +66,6 @@ object NetworkModule {
         settingsRepository: SettingsRepository,
         cloudflareAccessInterceptor: CloudflareAccessInterceptor
     ): OkHttpClient {
-        val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
-            override fun checkClientTrusted(
-                chain: Array<out X509Certificate>?,
-                authType: String?
-            ) {
-            }
-
-            override fun checkServerTrusted(
-                chain: Array<out X509Certificate>?,
-                authType: String?
-            ) {
-            }
-
-            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-        })
-
-        val sslContext = SSLContext.getInstance("TLS").apply {
-            init(null, trustAllCerts, SecureRandom())
-        }
-
         // ★ 重要 (起動速度): 以前はここが Level.BODY だった。
         // BODY はレスポンス本文を丸ごとメモリへ読み切ってから文字列化し logcat へ流すため、
         // 数MB規模の JSON を返す EPG API では
@@ -93,12 +86,10 @@ object NetworkModule {
             redactHeader(SettingsRepository.CF_ACCESS_CLIENT_SECRET_HEADER)
         }
 
-        return OkHttpClient.Builder()
-            .sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as X509TrustManager)
-            .hostnameVerifier { _, _ -> true }
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
+        return applyTls(
+            OkHttpClient.Builder(),
+            runBlocking { settingsRepository.getAllowSelfSignedCert() }
+        )
             // ★ 修正: Interceptorを明示的に指定し、SettingsRepositoryから正しくURLを取得する
             .addInterceptor(Interceptor { chain ->
                 val originalRequest = chain.request()
@@ -151,6 +142,42 @@ object NetworkModule {
             .build()
     }
 
+    /**
+     * 動画ストリーム専用の OkHttpClient。
+     *
+     * Media3 の DefaultHttpDataSource は内部で HttpURLConnection を使うため OkHttp の設定を
+     * 一切参照せず、証明書検証が network_security_config.xml に従っていた。
+     * その結果「API は通るのにストリームだけ繋がらない」状態になっていた (Issue #136)。
+     * ストリームもこのクライアントを通すことで、証明書検証の設定を API 側と揃える。
+     *
+     * 既定の OkHttpClient を使わないのは、あちらの Interceptor がリクエストの
+     * scheme/host/port/path を KonomiTV のベース URL へ書き換えるため。ストリーム URL は
+     * 完成形で渡されるので、書き換えられると Mirakurun や EDCB のストリームが壊れる。
+     *
+     * Cloudflare Access ヘッダの Interceptor は共有する。付与先のホストを限定しており、
+     * ストリーム側が従来おこなっていた手動付与と同じヘッダを同じ値で上書きするだけなので
+     * 挙動は変わらない。詳細は docs/design/tls_trust.md を参照。
+     */
+    @Provides
+    @Singleton
+    @StreamClient
+    fun provideStreamOkHttpClient(
+        settingsRepository: SettingsRepository,
+        cloudflareAccessInterceptor: CloudflareAccessInterceptor
+    ): OkHttpClient {
+        return applyTls(
+            OkHttpClient.Builder(),
+            runBlocking { settingsRepository.getAllowSelfSignedCert() }
+        )
+            // ストリームは長時間つなぎっぱなしになるため、API 用より余裕を持たせる
+            // (従来 VideoPlayerManager の DefaultHttpDataSource が 90 秒を指定していた値に合わせる)。
+            .connectTimeout(90, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .writeTimeout(90, TimeUnit.SECONDS)
+            .addInterceptor(cloudflareAccessInterceptor)
+            .build()
+    }
+
     @Provides
     @Singleton
     fun provideGson(): Gson {
@@ -189,7 +216,10 @@ object NetworkModule {
             }
             redactHeader(SettingsRepository.CF_ACCESS_CLIENT_SECRET_HEADER)
         }
-        return trustAllClient(OkHttpClient.Builder())
+        return applyTls(
+            OkHttpClient.Builder(),
+            runBlocking { settingsRepository.getAllowSelfSignedCert() }
+        )
             .addInterceptor(Interceptor { chain ->
                 val original = chain.request()
                 val base = runBlocking { settingsRepository.getEpgStationFullUrl() }

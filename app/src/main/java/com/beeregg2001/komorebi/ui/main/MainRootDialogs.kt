@@ -68,7 +68,10 @@ fun MainRootDialogs(
     onExitApp: () -> Unit,
     closeSettingsAndRefresh: () -> Unit,
     closeAiConcierge: (Boolean) -> Unit,
-    onGoToSettings: () -> Unit // ★ 追加: 設定画面誘導コールバック
+    onGoToSettings: () -> Unit, // ★ 追加: 設定画面誘導コールバック
+    // ★ 追加: 証明書検証についての初回案内を閉じたとき (Issue #136)。
+    // 表示済みフラグの保存は呼び出し元が行う。
+    onDismissCertNotice: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -129,6 +132,12 @@ fun MainRootDialogs(
 
     // 表示可否の判定は MainRootScreen 側で行い、ここでは結果だけを見る。
     // 背面ツリーのフォーカス抑制が同じ値を参照する必要があるため。
+    // ★ 追加: HTTPS の証明書検証についての初回案内 (Issue #136)。
+    // 同期エラーより前に置き、重なった場合はこちらが背面になるようにする。
+    if (state.isCertNoticeVisible) {
+        CertNoticeDialog(onDismiss = onDismissCertNotice)
+    }
+
     if (state.isSyncErrorVisible) {
         val errorMessage = recordViewModel.syncProgress.value.error ?: "不明なエラー"
         SyncErrorDialog(

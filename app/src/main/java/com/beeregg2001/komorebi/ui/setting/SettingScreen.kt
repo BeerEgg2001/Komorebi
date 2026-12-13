@@ -143,6 +143,8 @@ fun SettingsScreen(
                 FocusRequester(),
                 // ★ 追加: Cloudflare Zero Trust (Client ID / Secret) 用に2個増強
                 FocusRequester(),
+                FocusRequester(),
+                // ★ 追加: 「自己署名証明書を許可する」用に1個増強 (Issue #136)
                 FocusRequester()
             ), // 1: Connection
             listOf(
@@ -620,6 +622,33 @@ fun SettingsScreen(
                             itemFocusRequesters[1][6],
                             itemFocusRequesters[1][8],
                             itemFocusRequesters[1][9],
+                            // ★ 追加: 自己署名証明書の許可 (Issue #136)。
+                            // 切り替えても OkHttpClient は @Singleton のため作り直されない。
+                            // 再起動が要ることを確認ダイアログで伝えてから保存する。
+                            prefs.allowSelfSignedCert,
+                            {
+                                val turningOn = !prefs.allowSelfSignedCert
+                                uiState.activeDialog = SettingDialogState.ConfirmClear(
+                                    title = if (turningOn) {
+                                        AppStrings.CERT_CONFIRM_ON_TITLE
+                                    } else {
+                                        AppStrings.CERT_CONFIRM_OFF_TITLE
+                                    },
+                                    message = if (turningOn) {
+                                        AppStrings.CERT_CONFIRM_ON_MESSAGE
+                                    } else {
+                                        AppStrings.CERT_CONFIRM_OFF_MESSAGE
+                                    }
+                                ) {
+                                    scope.launch(Dispatchers.IO) {
+                                        repository.saveBoolean(
+                                            SettingsRepository.ALLOW_SELF_SIGNED_CERT,
+                                            turningOn
+                                        )
+                                    }
+                                }
+                            },
+                            itemFocusRequesters[1][10],
                             categoryFocusRequesters[1]
                         ) { uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 1 }
 

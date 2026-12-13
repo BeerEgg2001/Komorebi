@@ -77,6 +77,10 @@ class MainRootState {
      */
     var isUpdateDialogVisible by mutableStateOf(false)
 
+    // ★ 追加: HTTPS の証明書検証についての初回案内を表示中か (Issue #136)。
+    // 1.1.x までは検証を省略していたため、更新した利用者へ一度だけ知らせる。
+    var isCertNoticeVisible by mutableStateOf(false)
+
     /**
      * 画面全体を覆う前面オーバーレイが表示中か。
      *
@@ -91,7 +95,7 @@ class MainRootState {
      */
     val isForegroundOverlayVisible: Boolean
         get() = isSettingsOpen || isAiConciergeOpen || isSyncErrorVisible ||
-                isUpdateDialogVisible
+                isUpdateDialogVisible || isCertNoticeVisible
 
     var showAiKeyboardInput by mutableStateOf(false)
     var toastMessage by mutableStateOf<String?>(null)
