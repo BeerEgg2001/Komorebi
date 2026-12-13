@@ -14,7 +14,9 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.dataStore by preferencesDataStore(name = "settings")
+// ★ 修正: キー割り当て (data/keybinding/KeyBindingRepository) も同じストアを使うため internal にした。
+// 設定の一部として扱いたく、別ストアに分けると保存先が二重になる。
+internal val Context.dataStore by preferencesDataStore(name = "settings")
 
 @Singleton
 class SettingsRepository @Inject constructor(
