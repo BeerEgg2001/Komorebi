@@ -129,20 +129,23 @@ class VideoPlayerState {
         if (lCropMode == LCropMode.DIRECT_ADJUST) {
             if (isActionDown) {
                 when (keyCode) {
+                    // ★ 修正: 以前は 0〜100 に丸めていたが、lCropX/lCropY の初期値 0 が
+                    // そのまま下限だったため、上キーと左キーが常に 0 へ丸められて効かなかった。
+                    // translationX/Y は正負どちらも取れるので、中央 0 から両方向へ動かせるようにする。
                     NativeKeyEvent.KEYCODE_DPAD_UP -> {
-                        lCropY = (lCropY - 5f).coerceAtLeast(0f); return true
+                        lCropY = (lCropY - 5f).coerceIn(-100f, 100f); return true
                     }
 
                     NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
-                        lCropY = (lCropY + 5f).coerceAtMost(100f); return true
+                        lCropY = (lCropY + 5f).coerceIn(-100f, 100f); return true
                     }
 
                     NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
-                        lCropX = (lCropX - 5f).coerceAtLeast(0f); return true
+                        lCropX = (lCropX - 5f).coerceIn(-100f, 100f); return true
                     }
 
                     NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        lCropX = (lCropX + 5f).coerceAtMost(100f); return true
+                        lCropX = (lCropX + 5f).coerceIn(-100f, 100f); return true
                     }
 
                     NativeKeyEvent.KEYCODE_PAGE_UP, NativeKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
