@@ -14,7 +14,13 @@ import android.content.Intent
  * DataStore への書き込み中にプロセスを落とすと、変更が失われる。
  */
 fun restartApp(context: Context) {
-    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+    val pm = context.packageManager
+    // ★ 重要: Android TV 向けのこのアプリは LEANBACK_LAUNCHER しか持たず、
+    // LAUNCHER カテゴリを探す getLaunchIntentForPackage() は null を返す。
+    // Leanback 側を先に見ること。両方取れなければ何もしない。
+    val intent = pm.getLeanbackLaunchIntentForPackage(context.packageName)
+        ?: pm.getLaunchIntentForPackage(context.packageName)
+        ?: return
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
     context.startActivity(intent)
     // Application の終了処理を走らせてからプロセスを終える。
