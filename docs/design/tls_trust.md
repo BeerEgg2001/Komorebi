@@ -6,11 +6,22 @@ Komorebi が HTTPS 接続時に**すべての証明書を無条件で信頼し�
 
 コードを読むだけでは「なぜ検証を無効化しているのか」が分からず、同じ調査を繰り返すことになるため残す。発端は Issue #136（自己署名証明書の KonomiTV でストリームに接続できない）。
 
-**2026-12-12 時点で調査は完了、実装は未着手。** Fire TV での検証待ち。
+**2026-12-13 時点で実装済み (PR #147)。** 実機での最終確認待ち。
 
-## 現状
+## 現状 (実装後)
 
-API とストリームで**証明書の検証方法が異なる**。
+「自己署名証明書を許可する」設定 (設定 > セキュリティ、既定 OFF) で切り替える。API もストリームも OkHttp 系統を通るため、**両者の検証方法が一致する**。
+
+| トグル | API | ストリーム |
+|---|---|---|
+| OFF (既定) | 検証あり | 検証あり |
+| ON | 無検証 (ホスト名の照合も省略) | 無検証 (同上) |
+
+Cloudflare Access が設定されている場合は設定画面で**切り替えられないようにしている**。サービストークンは認証情報であり、証明書を検証しない経路で送らせないため。
+
+## 実装前の状態
+
+API とストリームで**証明書の検証方法が異なっていた**。
 
 | 経路 | 実装 | 証明書の検証 |
 |---|---|---|
@@ -68,7 +79,13 @@ fix: Android 7.0向けの起動互換性と証明書対応を改善
 
 **これは `trustAllCerts` が回避していた問題そのものへの正攻法の対策**。ISRG Root X1 を明示的に信頼アンカーへ加えている。
 
-**したがって `trustAllCerts` は既に不要になっている可能性が高い。** ただし未検証。
+**したがって `trustAllCerts` は既に不要になっていた。**
+
+### 2026-12-13 — Fire TV で確認
+
+`trustAllCerts` と `hostnameVerifier` の適用を外しただけのデバッグビルドを **Fire TV Stick 4K Max 第1世代 (Fire OS 7 / Android 9)** で動かし、**一覧の取得もライブ視聴も問題なくできることを確認した。** ISRG Root X1 / GTS Root R4 の補完で足りている。
+
+これにより既定を OFF (検証する) にできると判断した。
 
 ## 問題点
 
@@ -82,58 +99,97 @@ fix: Android 7.0向けの起動互換性と証明書対応を改善
 
 無検証なのは**トークンを送る API 側**で、検証しているのはストリーム側。守るべき側が守られていない。
 
-## 対応方針
+## 実装内容 (PR #147)
 
-**「自己署名証明書を許可する」設定を追加し、ストリーム側も OkHttp 経由に統一する。**
+### 1. ストリームも OkHttp を通す
 
-| トグル | API（OkHttp） | ストリーム（Media3） |
-|---|---|---|
-| OFF | 検証あり | 検証あり |
-| ON | 無検証 | 無検証 |
+`LivePlayerViewModel` の3箇所 (HLS / EDCB HLS / それ以外) と `VideoPlayerManager` の1箇所を `OkHttpDataSource` へ差し替えた。`media3-datasource-okhttp` は `local_repo` にパッチ版 (`1.7.1-komorebi`) が存在する。
 
-### 実装範囲
+**特に重要なのが「それ以外」の経路。** 従来は Cloudflare Access のヘッダーがある場合だけ独自の DataSource を組み立て、**無い場合は `DefaultMediaSourceFactory(uiContext)` に任せていた**。これは内部で `DefaultHttpDataSource` を使うため、まさに Issue #136 の条件 (Cloudflare なし・KonomiTV・HTTPS) に該当していた。ヘッダーの有無によらず `OkHttpDataSource` を通すよう一本化した。
 
-1. `SettingsRepository` に設定キーを追加
-2. `NetworkModule` で設定値に応じて `trustAllCerts` / `hostnameVerifier` を適用・非適用
-3. ストリームを `DefaultHttpDataSource` から **`OkHttpDataSource`** へ差し替え（`media3-datasource-okhttp` は `local_repo` に存在する）
-4. 設定画面に項目を追加。**Cloudflare Access が設定されている場合は選択できないようにする**（トークンを無検証の経路で送らせない）
-5. 初回起動時の確認ダイアログ
+二画面は `startPlayback` がメイン画面と共通のため同時に直る。
 
-### Cloudflare Access のヘッダ付与は変更しない
+### 2. ストリーム専用の OkHttpClient (`@StreamClient`)
 
-ストリーム側は現在 `setDefaultRequestProperties(cfAccessHeaders)` で手動付与している（`LivePlayerViewModel.kt:719, 844`）。`OkHttpDataSource` にすると `CloudflareAccessInterceptor` も効くようになるが、**Interceptor は `header(name, value)` を使っており同名ヘッダを上書きする**（`addHeader()` ではない）ため、同じ値で上書きされるだけで重複しない。
+**既定の `OkHttpClient` は流用できない。** あちらの Interceptor がリクエストの scheme/host/port/path を KonomiTV のベース URL へ書き換えるため、完成形の URL を渡すストリームに使うと **Mirakurun や EDCB のストリームが壊れる**。
 
-**手動付与はそのまま残す。** Cloudflare Access の実環境で検証できないため、動作が変わる変更を入れない。重複に実害はなく、`setDefaultRequestProperties` は接続先を問わず付与する一方 Interceptor はホストを限定するので、両方あることでむしろ堅い。整理は検証できる環境が整ってから。
+証明書検証の設定と Cloudflare Access ヘッダの Interceptor だけを共有し、**URL には触れない**クライアントを別に用意した。タイムアウトは従来 `VideoPlayerManager` が指定していた 90 秒に合わせている。
 
-### 既定値
+Composable から受け取るため `di/OkHttpEntryPoint.kt` を追加した。録画再生の DataSource は `rememberManagedExoPlayer` の中で組み立てており、ViewModel ではないので `hiltViewModel()` では受け取れない。
 
-**既定 OFF（検証あり）＋ 初回起動時の確認ダイアログ**で進める方針。ただし **Fire TV での検証結果次第**。
+### 3. Cloudflare Access のヘッダ付与は変更していない
 
-| 検証結果 | 方針 |
-|---|---|
-| `trustAllCerts` なしで接続できる | ISRG Root X1 の補完で解決済み。**既定 OFF** |
-| 接続できない | `trustAllCerts` が今も必要。**既定 ON** とし、オプションは「無効化できる」方向で提供 |
+ストリーム側は `setDefaultRequestProperties(cfAccessHeaders)` で手動付与している。`OkHttpDataSource` にすると `CloudflareAccessInterceptor` も効くようになるが、**Interceptor は `header(name, value)` を使っており同名ヘッダを上書きする** (`addHeader()` ではない) ため、同じ値で上書きされるだけで重複しない。
 
-## 検証方法
+**手動付与はそのまま残した。** Cloudflare Access の実環境で検証できないため、動作が変わる変更を入れない。`setDefaultRequestProperties` は接続先を問わず付与する一方 Interceptor はホストを限定するので、両方あることでむしろ堅い。整理は検証できる環境が整ってから。
 
-`NetworkModule.kt` の `trustAllCerts` と `hostnameVerifier` の適用を外しただけのデバッグビルドを作り、Fire TV Stick 4K Max 第1世代（Fire OS 7 / Android 9）で KonomiTV へ接続する。
+なお `VideoPlayerManager` も `setDefaultRequestProperties(cfAccessHeaders)` を持っており、録画再生で Cloudflare Access ヘッダが付与されないという問題は**存在しなかった**。
 
-```sh
-# 2箇所から適用を外す
-#   trustAllClient():        builder.sslSocketFactory(...).hostnameVerifier { _, _ -> true }
-#   provideOkHttpClient():   OkHttpClient.Builder().sslSocketFactory(...).hostnameVerifier { _, _ -> true }
-./gradlew assembleDebug
-adb connect <Fire TVのIP>:5555
-adb install -r app/build/outputs/apk/debug/app-universal-debug.apk
+### 4. 設定と UI
+
+- `SettingsRepository` に `ALLOW_SELF_SIGNED_CERT` (既定 false) と `CERT_NOTICE_SHOWN` を追加
+- 設定 > 接続設定 の末尾に「セキュリティ」セクションを新設
+- **ON にするときだけ確認ダイアログを挟む。** OFF に戻すのは安全側への変更なので確認しない
+- 保存後に再起動を促す。**保存の完了を待ってから**再起動する (`withContext` で待つ)。DataStore への書き込み中にプロセスを終えると変更が失われる
+- 再起動処理は `common/AppRestart.kt` に切り出した。セットアップウィザードからも使う見込みがあるため
+
+### 5. 初回案内
+
+1.1.x までは検証を省略していたため、更新した利用者へ一度だけ案内を表示する (初期設定が完了している場合のみ)。
+
+## 実装中に見つかった落とし穴
+
+### `getLaunchIntentForPackage()` は Android TV では null を返す
+
+再起動処理の最初の実装は次のようになっていた。
+
+```kotlin
+val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
 ```
 
-**番組表の取得（API）とライブ視聴（ストリーム）の両方を確認する。** Issue #136 と同じ切り分けができる。
+**このアプリは `LEANBACK_LAUNCHER` しか宣言しておらず、`LAUNCHER` カテゴリを持たない** (`dumpsys package` で確認)。`getLaunchIntentForPackage()` は `LAUNCHER` を探すため null を返し、`?: return` で黙って何もせず戻っていた。
+
+```kotlin
+// 修正後
+val intent = pm.getLeanbackLaunchIntentForPackage(context.packageName)
+    ?: pm.getLaunchIntentForPackage(context.packageName)
+    ?: return
+```
+
+同じ理由で、**`adb shell monkey -p <pkg> -c android.intent.category.LAUNCHER` でもこのアプリは起動できない**。検証時は `am start -n <pkg>/<activity>` を使う。
+
+### `ConfirmClear` の確定ボタンはタイトル文字列で出し分けられていた
+
+```kotlin
+if (state.title.contains("警告")) "有効にする" else "削除"
+```
+
+削除と無関係な確認に流用すると「キャンセル・削除」という意味の通らない選択肢になる。確定ボタンと取り消しボタンの文言を呼び出し側から指定できるようにし、未指定なら従来どおりにフォールバックさせた。
+
+## 検証結果 (2026-12-13)
+
+### ① 自己署名証明書のサーバー (エミュレータ)
+
+`openssl` で CN=127.0.0.1 の自己署名証明書を作り、`adb reverse` でエミュレータの 127.0.0.1:7000 をホストの HTTPS スタブサーバーへ転送して確認した。
+
+| 設定 | 結果 |
+|---|---|
+| OFF (既定) | `SSLHandshakeException: Trust anchor for certification path not found` — **拒否** |
+| ON | `404 Not Found` (スタブサーバーの応答) — **TLS 成立** |
+
+### ② 通常の KonomiTV (エミュレータ、VPN 経由)
+
+接続先は `https://192-168-100-125.local.konomi.tv:7000` (Akebi 形式)。**OFF のまま** API・チャンネルロゴ・ライブ視聴がすべて正常に動作し、TLS 関連エラーと再生エラーはいずれも 0 件だった。
+
+### ③ Fire TV Stick 4K Max 第1世代
+
+`trustAllCerts` を外したビルドで一覧取得とライブ視聴を確認済み (前述)。
 
 ## 設定変更の反映タイミング
 
 `provideOkHttpClient` は `@Singleton` なので、**設定を変更してもアプリを再起動するまで反映されない**。動的に差し替えるには接続プールや Interceptor の再構成が必要で影響範囲が広い。
 
-**設定変更時に「アプリの再起動が必要」と案内する**方針。この設定を頻繁に切り替える場面は想定しにくい。
+そのため設定変更後に**その場で再起動できる**ようにした (`common/AppRestart.kt`)。「あとで」を選んだ場合は次回起動時から反映される。
 
 ## セットアップウィザードに含めるか
 
@@ -143,13 +199,17 @@ adb install -r app/build/outputs/apk/debug/app-universal-debug.apk
 
 ## 未確認事項
 
-- **Fire TV での検証**（最重要）。これが決まらないと既定値を決められない
-- Issue #136 の報告者の環境が、Akebi を使わず**自己署名証明書を手動で設定した**ケースかどうか。報告には「初期状態でセットアップされるものから何も変更していない」とあるが、`https://ローカルIP:7000` という URL 形式で接続しているため、**Akebi の `local.konomi.tv` 形式を使っていない**可能性がある。その場合は Akebi の証明書がホスト名と一致せず検証に失敗する（`hostnameVerifier` の無効化で通っていた）
-- `VideoPlayerManager.kt:254` の `DefaultHttpDataSource` が Cloudflare Access のヘッダを付与していないように見える点（録画再生で Cloudflare Access 配下のサーバーを使えるか）
+- **Issue #136 の報告者の環境で実際に解消するか。** 報告には「初期状態でセットアップされるものから何も変更していない」とあるが、接続先が `https://ローカルIP:7000` と書かれており、**Akebi の `local.konomi.tv` 形式を使っていない**可能性がある。その場合、証明書は Let's Encrypt の正規のものだが `*.local.konomi.tv` と IP が一致せず、**ホスト名の照合で弾かれている**ことになる (従来は `hostnameVerifier { _, _ -> true }` で照合を無効化していたため API だけ通っていた)。今回の実装は検証とホスト名の照合を両方省略するのでどちらのケースでも解消する見込みだが、原因の特定には回答が要る。2026-12-13 に Issue で接続先の URL 形式を確認済み (回答待ち)
+- **Cloudflare Access 経由での動作。** 実環境がないため検証できていない。ヘッダ付与のコードは変更していないので挙動は変わらない想定
+- **既定 OFF による既存利用者への影響。** Fire TV・エミュレータとも OFF で問題なかったが、他の端末や構成での確認は取れていない
+
+## 関連する軽微な問題 (未対応)
+
+設定画面の末尾項目から下キーを押すと、サイドバーへフォーカスが飛ぶ。末尾項目に `down` を設定していないため、Compose の既定の探索でサイドバーの「ホームに戻る」に着地する。今回追加した項目に限らず以前からの挙動で、実害は小さい。項目4 (UI 刷新) か項目12 (フォーカス管理) で扱う。詳細は [focus_management.md](focus_management.md) を参照。
 
 ## 参考
 
-- Issue #136
+- Issue #136 / PR #147
 - `d5c40a2`（2026-02-11）— `trustAllCerts` 導入
 - `54cba80`（2026-08-17）— ISRG Root X1 / GTS Root R4 の追加
 - KonomiTV Readme — `https://aa-bb-cc-dd.local.konomi.tv:7000/` の URL について
