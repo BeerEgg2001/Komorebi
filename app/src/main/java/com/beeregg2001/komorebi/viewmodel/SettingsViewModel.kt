@@ -361,6 +361,23 @@ class SettingsViewModel @Inject constructor(
         false
     )
 
+    // ★ 追加: HTTPS の証明書検証についての初回案内を表示済みか (Issue #136)。
+    // 1.1.x までは検証を省略していたため、更新した利用者へ一度だけ知らせる。
+    // 既定値を true にしているのは、DataStore の読み込みが終わる前に未読と誤判定して
+    // 案内を一瞬だけ出してしまうのを避けるため。
+    val certNoticeShown: StateFlow<Boolean> = settingsRepository.certNoticeShown.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        true
+    )
+
+    // ★ 追加: 証明書検証についての初回案内を表示済みとして記録する (Issue #136)
+    fun markCertNoticeShown() {
+        viewModelScope.launch {
+            settingsRepository.saveBoolean(SettingsRepository.CERT_NOTICE_SHOWN, true)
+        }
+    }
+
     // ★ 追加: 設定画面からの手動アップデート確認用。AppUpdaterはSingletonのため、
     // ここで発火した確認結果はホーム画面のアップデートダイアログにもそのまま反映される。
     val updateCheckState: StateFlow<UpdateState> = appUpdater.updateState

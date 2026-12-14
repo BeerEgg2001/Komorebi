@@ -218,6 +218,31 @@ object AppStrings {
     const val SETTINGS_INPUT_CF_CLIENT_ID = "Cloudflare Access Client ID"
     const val SETTINGS_INPUT_CF_CLIENT_SECRET = "Cloudflare Access Client Secret"
     const val SETTINGS_VALUE_CF_SET = "設定済み"
+
+    // ★ 追加: HTTPS の証明書検証に関する設定 (Issue #136)
+    const val SETTINGS_SECTION_SECURITY = "セキュリティ"
+    const val SETTINGS_ITEM_ALLOW_SELF_SIGNED = "自己署名証明書を許可する"
+    const val SETTINGS_ITEM_ALLOW_SELF_SIGNED_DISABLED = "Cloudflare Access 利用中は変更できません"
+    const val CERT_NOTICE_TITLE = "HTTPS接続について"
+    const val CERT_NOTICE_MESSAGE = "HTTPSで接続するとき、サーバーの証明書を確認するようになりました。\n\n" +
+        "KonomiTV・EDCB・EPGStation に問題なく接続できていれば、何もする必要はありません。\n\n" +
+        "もし接続できない場合は、サーバーが自己署名証明書を使っている可能性があります。" +
+        "設定 > セキュリティ の「自己署名証明書を許可する」をONにしてから、アプリを再起動してください。\n\n" +
+        "※1.1.x までは証明書を確認せずに接続していました。"
+    const val CERT_NOTICE_CONFIRM = "閉じる"
+    const val CERT_CONFIRM_ON_TITLE = "自己署名証明書を許可しますか？"
+    const val CERT_CONFIRM_ON_MESSAGE = "サーバーの証明書を確認せずに接続するようになります。" +
+        "自己署名証明書を使っているサーバーへ接続できるようになりますが、" +
+        "通信相手が本物かを確かめられなくなります。信頼できるネットワークでのみ有効にしてください。"
+    const val CERT_CONFIRM_ON_BUTTON = "有効にする"
+
+    // 設定変更を反映するための再起動の確認。
+    // OkHttpClient は組み立てる時点で証明書の扱いが決まるため、作り直さないと反映されない。
+    const val RESTART_CONFIRM_TITLE = "アプリを再起動しますか？"
+    const val RESTART_CONFIRM_MESSAGE = "変更した設定は、アプリを再起動すると反映されます。\n\n" +
+        "「あとで」を選んだ場合は、次にアプリを起動したときから反映されます。"
+    const val RESTART_CONFIRM_BUTTON = "今すぐ再起動"
+    const val RESTART_LATER_BUTTON = "あとで"
     const val SETTINGS_PLACEHOLDER_CF_CLIENT_ID =
         "例: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.access"
     const val SETTINGS_PLACEHOLDER_CF_CLIENT_SECRET =

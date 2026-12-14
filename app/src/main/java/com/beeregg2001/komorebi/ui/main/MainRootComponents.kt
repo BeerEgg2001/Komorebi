@@ -44,6 +44,7 @@ import com.beeregg2001.komorebi.viewmodel.RecordViewModel
 
 private const val TAG_UPDATE_DIALOG = "UpdateDialog"
 private const val TAG_SYNC_ERROR_DIALOG = "SyncErrorDialog"
+private const val TAG_CERT_NOTICE_DIALOG = "CertNoticeDialog"
 private const val TAG_AI_INPUT_DIALOG = "AiTextInputDialog"
 
 @Composable
@@ -322,6 +323,64 @@ fun SyncProgressIndicator(recordViewModel: RecordViewModel, modifier: Modifier =
  * まま残っている。各ボタンの focusProperties で外向きの移動を封じないとフォーカスが裏へ抜け、
  * ダイアログを操作できなくなる。万一抜けた場合に備えて BackHandler も置いている。
  */
+@Composable
+fun CertNoticeDialog(onDismiss: () -> Unit) {
+    val colors = KomorebiTheme.colors
+    val closeRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { closeRequester.requestFocusWhenReady(TAG_CERT_NOTICE_DIALOG) }
+
+    // フォーカスが裏へ抜けてしまった場合でも閉じられるようにする最終防衛線。
+    BackHandler { onDismiss() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.85f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            colors = SurfaceDefaults.colors(containerColor = colors.surface),
+            modifier = Modifier.width(560.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = AppStrings.CERT_NOTICE_TITLE,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = AppStrings.CERT_NOTICE_MESSAGE,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary
+                )
+                Spacer(modifier = Modifier.height(32.dp))
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.colors(
+                        containerColor = colors.textPrimary.copy(alpha = 0.1f),
+                        contentColor = colors.textPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(closeRequester)
+                        .focusProperties {
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                        }
+                ) { Text(AppStrings.CERT_NOTICE_CONFIRM) }
+            }
+        }
+    }
+}
+
 @Composable
 fun SyncErrorDialog(
     errorMessage: String,

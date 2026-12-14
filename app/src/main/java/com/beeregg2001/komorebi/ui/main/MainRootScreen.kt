@@ -362,6 +362,15 @@ fun MainRootScreen(
         state.isSyncErrorVisible = hasSyncError && isSettingsInitialized
     }
 
+    // ★ 追加: HTTPS の証明書検証についての初回案内 (Issue #136)。
+    // 1.1.x までは検証を省略していたため、更新した利用者へ一度だけ知らせる。
+    // 初期設定が未完了のうちは出さない。接続先すら無い段階で証明書の話をしても仕方がなく、
+    // 「初期設定が必要です」の案内と重なってしまうため。
+    val certNoticeShown by settingsViewModel.certNoticeShown.collectAsState()
+    LaunchedEffect(certNoticeShown, isSettingsInitialized) {
+        state.isCertNoticeVisible = !certNoticeShown && isSettingsInitialized
+    }
+
     // アップデート案内ダイアログも同様に、表示条件をここで一元化しておく。
     // 実際の描画は MainRootDialogs 側だが、背面ツリーのフォーカスを止める判定
     // (MainRootState.isForegroundOverlayVisible) がこの値を見る。
@@ -810,6 +819,10 @@ fun MainRootScreen(
                     state.settingsInitialCategoryIndex = 8
                     state.settingsInitialFocusItemIndex = 2
                     state.isSettingsOpen = true
+                },
+                onDismissCertNotice = {
+                    state.isCertNoticeVisible = false
+                    settingsViewModel.markCertNoticeShown()
                 }
             )
         }

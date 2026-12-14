@@ -919,13 +919,14 @@ Compose のキーイベントは「フォーカスされた要素とその祖先
 
 ### 1. Issue #136 — 自己署名証明書の KonomiTV でストリームに接続できない
 
-**原因は特定済み、実装は未着手。** 詳細は [`docs/design/tls_trust.md`](../design/tls_trust.md)。
+**実装済み (PR #147)、実機確認待ち。** 詳細は [`docs/design/tls_trust.md`](../design/tls_trust.md)。
 
-- API（OkHttp）は証明書検証を無効化しているが、ストリーム（Media3 の `DefaultHttpDataSource`）は `network_security_config.xml` に従うため、**両者で検証方法が異なる**
-- 対応は「自己署名証明書を許可する」設定の追加 ＋ ストリームを `OkHttpDataSource` へ統一
-- **既定値は Fire TV での検証結果で決まる。** `trustAllCerts` は 2026-02 に Fire OS 7 のルート証明書問題を回避するため入ったが、2026-08-17 の ISRG Root X1 / GTS Root R4 の補完（`54cba80`）で不要になっている可能性が高い
-- 検証用ビルド（`trustAllCerts` の適用を外しただけのデバッグビルド）は作成済み。**Fire TV Stick 4K Max 第1世代での確認待ち**
-- 報告者が **Akebi の `local.konomi.tv` 形式を使っていない可能性**がある（`https://ローカルIP:7000` で接続していると報告されている）。その場合は証明書のホスト名が一致せず、`hostnameVerifier` の無効化で通っていたことになる。**Issue で確認する価値がある**
+- 原因は API (OkHttp) が証明書検証を省略する一方、ストリーム (Media3 の `DefaultHttpDataSource`) は `network_security_config.xml` に従うという非対称。`DefaultHttpDataSource` は `HttpURLConnection` ベースで OkHttp の設定を参照しない
+- ストリームを `OkHttpDataSource` へ統一し、「自己署名証明書を許可する」設定 (既定 OFF) を追加した。ホスト名の照合も同時に省略する
+- `trustAllCerts` の常時適用は廃止。Fire TV Stick 4K Max 第1世代とエミュレータ (VPN 経由) で、検証を有効にしたまま動作することを確認済み
+- エミュレータ + 自己署名サーバーで、OFF なら拒否・ON なら接続できることを確認済み
+- **報告者からの回答待ち。** 接続先が Akebi の `local.konomi.tv` 形式か IP 直打ちかを Issue で確認した (2026-12-13)。IP 直打ちなら、原因は自己署名ではなく**ホスト名の不一致**だったことになる
+- テスト版は Google Drive で個別共有する方針 (UI の大きな変更が控えているため、正式リリースには載せない)。依頼の文面は用意済み
 
 ### 2. セットアップウィザードの導入
 

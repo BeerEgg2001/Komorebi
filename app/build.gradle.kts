@@ -98,6 +98,9 @@ configurations.all {
         force("androidx.media3:media3-database:$customVersion")
         force("androidx.media3:media3-container:$customVersion")
         force("androidx.media3:media3-exoplayer-hls:$customVersion")
+        // ★ 追加: ストリームを OkHttp 経由で取得するため (Issue #136)。
+        // 他モジュールと版が混ざると実行時に NoSuchMethodError 等を招くため、ここでも固定する。
+        force("androidx.media3:media3-datasource-okhttp:$customVersion")
     }
 }
 ksp {
@@ -171,6 +174,9 @@ dependencies {
     implementation("androidx.media3:media3-ui:$media3_version")
     implementation("androidx.media3:media3-common:$media3_version")
     implementation("androidx.media3:media3-exoplayer-hls:$media3_version")
+    // ★ 追加: 証明書検証の設定を API 側と揃えるため、ストリームも OkHttp を通す (Issue #136)。
+    // 詳細は docs/design/tls_trust.md を参照。
+    implementation("androidx.media3:media3-datasource-okhttp:$media3_version")
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.6.1+1")
 
     // --- その他 ---

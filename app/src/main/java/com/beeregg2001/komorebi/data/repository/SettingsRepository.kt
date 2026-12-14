@@ -90,6 +90,14 @@ class SettingsRepository @Inject constructor(
         val RECEIVE_BETA_UPDATES = booleanPreferencesKey("receive_beta_updates")
         val HIDE_SUB_CHANNELS = booleanPreferencesKey("hide_sub_channels")
 
+        // ★ 追加: HTTPS の証明書検証を省略するかどうか (既定は検証する)。
+        // ホスト名の照合も同時に省略する。詳細は docs/design/tls_trust.md を参照。
+        val ALLOW_SELF_SIGNED_CERT = booleanPreferencesKey("allow_self_signed_cert")
+
+        // ★ 追加: 証明書検証についての初回案内を表示済みかどうか。
+        // 1.1.x までは検証を常に省略していたため、更新した利用者に一度だけ知らせる。
+        val CERT_NOTICE_SHOWN = booleanPreferencesKey("cert_notice_shown")
+
         val AVAILABLE_STREAM_QUALITIES = stringPreferencesKey("available_stream_qualities")
 
         // ★ 変更: 個別のSMBキーを廃止し、JSONリスト用のキーを新設
@@ -214,6 +222,10 @@ class SettingsRepository @Inject constructor(
         context.dataStore.data.map { it[RECEIVE_BETA_UPDATES] ?: false }
     val hideSubChannels: Flow<Boolean> =
         context.dataStore.data.map { it[HIDE_SUB_CHANNELS] ?: false }
+    val allowSelfSignedCert: Flow<Boolean> =
+        context.dataStore.data.map { it[ALLOW_SELF_SIGNED_CERT] ?: false }
+    val certNoticeShown: Flow<Boolean> =
+        context.dataStore.data.map { it[CERT_NOTICE_SHOWN] ?: false }
     val availableStreamQualities: Flow<String> =
         context.dataStore.data.map { it[AVAILABLE_STREAM_QUALITIES] ?: "" }
 
@@ -309,6 +321,13 @@ class SettingsRepository @Inject constructor(
         if (ip.isBlank()) return ""
         return UrlBuilder.formatBaseUrl(ip, port, "http")
     }
+
+    // ★ 追加: 証明書検証を省略するかどうかを同期的に取得する。
+    // OkHttpClient は組み立てる時点で SSLSocketFactory を決める必要があり、
+    // Hilt の @Provides は suspend にできないため NetworkModule から runBlocking で呼ばれる。
+    // 設定を変えても OkHttpClient は @Singleton のため作り直されない (アプリの再起動が要る)。
+    suspend fun getAllowSelfSignedCert(): Boolean =
+        context.dataStore.data.first()[ALLOW_SELF_SIGNED_CERT] ?: false
 
     // ★ 追加: Cloudflare Access サービストークンをヘッダーMapとして取得 (未設定なら空Map)
     suspend fun getCfAccessHeaders(): Map<String, String> {

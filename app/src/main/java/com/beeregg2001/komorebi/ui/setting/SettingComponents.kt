@@ -90,7 +90,18 @@ sealed class SettingDialogState {
         val onConfirm: (Set<String>) -> Unit
     ) : SettingDialogState()
 
-    data class ConfirmClear(val title: String, val message: String, val onConfirm: () -> Unit) :
+    // ★ 修正: 確定ボタンの文言を呼び出し側から指定できるようにした。
+    // 従来はタイトルに「警告」が含まれるかで "有効にする" / "削除" を出し分けており、
+    // 削除とは無関係な確認に流用すると「キャンセル・削除」という意味の通らない選択肢になっていた。
+    // 未指定のときは従来どおりの出し分けにフォールバックする。
+    data class ConfirmClear(
+        val title: String,
+        val message: String,
+        val confirmButtonText: String? = null,
+        val cancelButtonText: String? = null,
+        // 末尾に置くのは、既存の呼び出しが onConfirm を trailing lambda で渡しているため。
+        val onConfirm: () -> Unit
+    ) :
         SettingDialogState()
 
     object Licenses : SettingDialogState()
@@ -1121,7 +1132,9 @@ fun ConfirmClearDialog(
     message: String,
     confirmButtonText: String = AppStrings.BUTTON_DELETE,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    // ★ 追加: 取り消し側の文言。再起動の確認のように「キャンセル」が馴染まない場面がある。
+    cancelButtonText: String = AppStrings.BUTTON_CANCEL
 ) {
     val colors = KomorebiTheme.colors
     val focusRequester = remember { FocusRequester() }
@@ -1172,7 +1185,7 @@ fun ConfirmClearDialog(
                             contentColor = colors.textPrimary
                         ),
                         modifier = Modifier.weight(1f)
-                    ) { Text(AppStrings.BUTTON_CANCEL) }
+                    ) { Text(cancelButtonText) }
                     Button(
                         onClick = onConfirm,
                         colors = ButtonDefaults.colors(

@@ -31,7 +31,7 @@ import androidx.media3.common.util.TimestampAdjuster
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -65,6 +65,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import dagger.hilt.android.EntryPointAccessors
+import com.beeregg2001.komorebi.di.OkHttpEntryPoint
 
 private const val TAG = "VideoPlayerManager"
 private const val MAX_PLAYER_RETRY_COUNT = 5
@@ -245,17 +247,26 @@ fun rememberManagedExoPlayer(
         }
     }
 
+    // ★ 追加: ストリーム専用の OkHttpClient を取り出す (Issue #136)。
+    // ここは Composable であり ViewModel ではないため hiltViewModel() では受け取れない。
+    val streamOkHttpClient = remember(context) {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            OkHttpEntryPoint::class.java
+        ).streamOkHttpClient()
+    }
+
     val exoPlayer = remember {
         val renderersFactory = DefaultRenderersFactory(context).apply {
             setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             setEnableDecoderFallback(true)
         }
 
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory().apply {
+        // ★ 修正: DefaultHttpDataSource は内部で HttpURLConnection を使うため OkHttp の
+        // 証明書設定が効かず、自己署名証明書のサーバーで録画再生だけ繋がらなかった (Issue #136)。
+        // タイムアウトは streamOkHttpClient 側で 90 秒に設定済み。
+        val httpDataSourceFactory = OkHttpDataSource.Factory(streamOkHttpClient).apply {
             setUserAgent("DTVClient/1.0")
-            setAllowCrossProtocolRedirects(true)
-            setConnectTimeoutMs(90000)
-            setReadTimeoutMs(90000)
             // ★ 追加: Cloudflare Access ヘッダーを付与
             setDefaultRequestProperties(cfAccessHeaders)
         }

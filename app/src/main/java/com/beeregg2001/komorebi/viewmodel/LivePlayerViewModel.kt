@@ -13,7 +13,7 @@ import androidx.media3.common.*
 import androidx.media3.common.util.TimestampAdjuster
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -74,6 +74,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import com.beeregg2001.komorebi.di.StreamClient
 
 @RequiresApi(Build.VERSION_CODES.O)
 @HiltViewModel
@@ -85,7 +86,9 @@ class LivePlayerViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val livePlayerFactory: LivePlayerFactory,
     private val liveJikkyoManager: LiveJikkyoManager,
-    private val recordSyncEngine: RecordSyncEngine
+    private val recordSyncEngine: RecordSyncEngine,
+    // ★ 追加: ストリームも API と同じ証明書検証の設定を通すための OkHttpClient (Issue #136)
+    @StreamClient private val streamOkHttpClient: OkHttpClient
 ) : ViewModel() {
 
     companion object {
@@ -1167,9 +1170,8 @@ class LivePlayerViewModel @Inject constructor(
             val mediaItem = MediaItem.fromUri(streamUrl)
             val mediaSource =
                 if (streamUrl.contains(".m3u8", ignoreCase = true)) {
-                    val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+                    val httpDataSourceFactory = OkHttpDataSource.Factory(streamOkHttpClient)
                         .setDefaultRequestProperties(cfAccessHeaders)
-                        .setAllowCrossProtocolRedirects(true)
                     HlsMediaSource.Factory(httpDataSourceFactory)
                         .setAllowChunklessPreparation(false)
                         .createMediaSource(mediaItem)
@@ -1198,21 +1200,24 @@ class LivePlayerViewModel @Inject constructor(
                         val uri = Uri.parse(streamUrl)
                         val ctok = uri.getQueryParameter("ctok") ?: ""
                         // ★ 追加: Cookie に加えて Cloudflare Access ヘッダーも付与
-                        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+                        val httpDataSourceFactory = OkHttpDataSource.Factory(streamOkHttpClient)
                             .setDefaultRequestProperties(
                                 mapOf("Cookie" to "ctok=$ctok") + cfAccessHeaders
                             )
-                            .setAllowCrossProtocolRedirects(true)
                         HlsMediaSource.Factory(httpDataSourceFactory)
                             .setAllowChunklessPreparation(false).createMediaSource(mediaItem)
-                    } else if (cfAccessHeaders.isNotEmpty()) {
-                        // ★ 追加: KonomiTV ストリームに Cloudflare Access ヘッダーを付与
-                        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+                    } else {
+                        // ★ 修正: 以前は Cloudflare Access ヘッダーがある場合だけ独自の
+                        // DataSource を組み立て、それ以外は DefaultMediaSourceFactory(uiContext) に
+                        // 任せていた。後者は内部で DefaultHttpDataSource を使うため OkHttp の
+                        // 証明書設定が効かず、自己署名証明書のサーバーでストリームだけ繋がらなかった
+                        // (Issue #136)。ヘッダーの有無によらず OkHttpDataSource を通す。
+                        val httpDataSourceFactory = OkHttpDataSource.Factory(streamOkHttpClient)
                             .setDefaultRequestProperties(cfAccessHeaders)
                         DefaultMediaSourceFactory(
                             DefaultDataSource.Factory(uiContext, httpDataSourceFactory)
                         ).createMediaSource(mediaItem)
-                    } else DefaultMediaSourceFactory(uiContext).createMediaSource(mediaItem)
+                    }
                 }
             player?.setMediaSource(mediaSource); player?.prepare(); player?.play()
         } catch (e: Exception) {

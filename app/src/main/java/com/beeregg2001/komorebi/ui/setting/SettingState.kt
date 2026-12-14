@@ -24,6 +24,8 @@ class SettingPreferences(
     val preferredSource: String,
     val cfAccessClientId: String,
     val cfAccessClientSecret: String,
+    // ★ 追加: HTTPS の証明書検証を省略するか (Issue #136)
+    val allowSelfSignedCert: Boolean,
     val commentSpeed: String,
     val commentFontSize: String,
     val commentOpacity: String,
@@ -112,6 +114,7 @@ fun rememberSettingPreferences(repository: SettingsRepository): SettingPreferenc
         preferredSource = repository.preferredStreamSource.collectAsState(initial = "KONOMITV").value,
         cfAccessClientId = repository.cfAccessClientId.collectAsState(initial = "").value,
         cfAccessClientSecret = repository.cfAccessClientSecret.collectAsState(initial = "").value,
+        allowSelfSignedCert = repository.allowSelfSignedCert.collectAsState(initial = false).value,
         commentSpeed = repository.commentSpeed.collectAsState(initial = "1.0").value,
         commentFontSize = repository.commentFontSize.collectAsState(initial = "1.0").value,
         commentOpacity = repository.commentOpacity.collectAsState(initial = "1.0").value,
