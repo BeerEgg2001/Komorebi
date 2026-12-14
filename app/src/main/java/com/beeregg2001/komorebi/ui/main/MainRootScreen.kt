@@ -706,6 +706,18 @@ fun MainRootScreen(
                                         state.isMiniPlayerMode = true; state.toastMessage =
                                         "ミニプレイヤーに変更しました"
                                     },
+                                    // ★ 追加: リモコンの番組表キーから直接開く (項目5 段階3)。
+                                    // 視聴を終了してから番組表タブへ移る。タブの位置は
+                                    // getVisibleTabs() から引く (並びが変わっても追従させるため)。
+                                    onOpenGuide = {
+                                        val guideIndex = state.getVisibleTabs().indexOf("番組表")
+                                        if (guideIndex >= 0) {
+                                            state.selectedChannel = null
+                                            state.isReturningFromPlayer = true
+                                            state.isMiniPlayerMode = false
+                                            state.currentTabIndex = guideIndex
+                                        }
+                                    },
                                     timeFormat = timeFormat
                                 )
                             } else if (state.selectedProgram != null) {

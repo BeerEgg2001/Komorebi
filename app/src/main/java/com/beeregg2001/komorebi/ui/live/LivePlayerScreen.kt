@@ -56,6 +56,9 @@ import java.util.Collections
 import android.graphics.Color as AndroidColor
 import master.flame.danmaku.controller.IDanmakuView
 import master.flame.danmaku.danmaku.model.BaseDanmaku
+import dagger.hilt.android.EntryPointAccessors
+import com.beeregg2001.komorebi.di.KeyBindingEntryPoint
+import com.beeregg2001.komorebi.data.keybinding.KeyBindingResolver
 
 private const val TAG = "LivePlayerScreen"
 
@@ -80,6 +83,9 @@ fun LivePlayerScreen(
     onShowToast: (String) -> Unit,
     isPiPMode: Boolean = false,
     onPiPRequested: () -> Unit = {},
+    // ★ 追加: リモコンの番組表キーから直接開くため (項目5 段階3)。
+    // キーが割り当てられていなければ呼ばれない。
+    onOpenGuide: () -> Unit = {},
     channelViewModel: ChannelViewModel = hiltViewModel(),
     reserveViewModel: ReserveViewModel = hiltViewModel(),
     settingsViewModel: SettingsViewModel = hiltViewModel(),
@@ -177,7 +183,35 @@ fun LivePlayerScreen(
     }
     val subtitleEnabledState =
         rememberSaveable(liveSubtitleDefaultStr) { mutableStateOf(liveSubtitleDefaultStr == "ON") }
+
+    // ★ 追加: キー割り当てを読み込んで反映する (項目5 段階3)。
+    // Flow を購読しているため、設定画面で変えると再起動せずに反映される。
+    val keyBindingContext = LocalContext.current
+    LaunchedEffect(keyBindingContext) {
+        runCatching {
+            EntryPointAccessors.fromApplication(
+                keyBindingContext.applicationContext,
+                KeyBindingEntryPoint::class.java
+            ).keyBindingRepository().bindings.collect { ps.keyBindings = KeyBindingResolver(it) }
+        }.onFailure {
+            // 読み込めなくても既定値で動くので、視聴そのものは止めない
+            Log.w("LivePlayerScreen", "キー割り当ての読み込みに失敗したため既定値を使う", it)
+        }
+    }
     val isSubtitleEnabled by subtitleEnabledState
+
+    // ★ 修正: 字幕の切り替えをここへまとめ、サブメニューとリモコンの字幕キーの
+    // 両方から呼ぶようにした。以前はキー側がトーストを出しておらず、
+    // 切り替わったのかどうか利用者から分からなかった。
+    val toggleSubtitle: () -> Unit = {
+        subtitleEnabledState.value = !subtitleEnabledState.value
+        onShowToast(
+            String.format(
+                AppStrings.TOAST_SUBTITLE_CHANGED,
+                if (subtitleEnabledState.value) AppStrings.STATE_SHOW else AppStrings.STATE_HIDE
+            )
+        )
+    }
 
     val reserves by reserveViewModel.reserves.collectAsState()
     val activeReserve = remember(reserves, currentChannelItem.programPresent?.id) {
@@ -652,7 +686,9 @@ fun LivePlayerScreen(
                     onMiniListToggle = onMiniListToggle,
                     onShowToast = onShowToast,
                     onPiPRequested = onPiPRequested,
-                    onBackPressed = onBackPressed
+                    onBackPressed = onBackPressed,
+                    onOpenGuide = onOpenGuide,
+                    onToggleCaptions = toggleSubtitle
                 )
             }
     ) {
@@ -1014,15 +1050,7 @@ fun LivePlayerScreen(
                     }
                     onShowToast("音声: ${if (ps.currentAudioMode == AudioMode.MAIN) "主音声" else "副音声"}")
                 },
-                onSubtitleToggle = {
-                    subtitleEnabledState.value = !subtitleEnabledState.value
-                    onShowToast(
-                        String.format(
-                            AppStrings.TOAST_SUBTITLE_CHANGED,
-                            if (subtitleEnabledState.value) AppStrings.STATE_SHOW else AppStrings.STATE_HIDE
-                        )
-                    )
-                },
+                onSubtitleToggle = toggleSubtitle,
                 onSubtitleLanguageToggle = {
                     val nextLanguageId = if (currentSubtitleLanguageId == 1) 2 else 1
                     if (isDualSubtitleActive) {

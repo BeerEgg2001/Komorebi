@@ -184,6 +184,13 @@ fun VideoPlayerScreen(
 
     val vs = rememberVideoPlayerState()
 
+    // ★ 追加: 字幕の切り替えをここへまとめ、サブメニューとリモコンの字幕キーの
+    // 両方から呼ぶ (項目5 段階3)。片方だけトーストが出ないといった差が生まれないようにする。
+    val toggleSubtitle: () -> Unit = {
+        vs.isSubtitleEnabled = !vs.isSubtitleEnabled
+        onShowToast("字幕: ${if (vs.isSubtitleEnabled) "表示" else "非表示"}")
+    }
+
     LaunchedEffect(savedVideoEncoding, availableEncodings) {
         vs.currentEncoding = StreamEncoding.fromValue(savedVideoEncoding, availableEncodings)
     }
@@ -703,7 +710,8 @@ fun VideoPlayerScreen(
                     onPause = { exoPlayer.pause() },
                     onPlay = { exoPlayer.play() },
                     onSkipPreviousChapter = skipToPreviousChapter,
-                    onSkipNextChapter = skipToNextChapter
+                    onSkipNextChapter = skipToNextChapter,
+                    onToggleCaptions = toggleSubtitle
                 )
             }
     ) {
@@ -891,10 +899,7 @@ fun VideoPlayerScreen(
                         vs.currentSpeed
                     ); onShowToast("速度: ${vs.currentSpeed}x")
                     },
-                    onSubtitleToggle = {
-                        vs.isSubtitleEnabled =
-                            !vs.isSubtitleEnabled; onShowToast("字幕: ${if (vs.isSubtitleEnabled) "表示" else "非表示"}")
-                    },
+                    onSubtitleToggle = toggleSubtitle,
                     onSubtitleLanguageToggle = {
                         currentSubtitleLanguageId = if (currentSubtitleLanguageId == 1) 2 else 1
                         val selectedLanguage = subtitleLanguages.firstOrNull {
