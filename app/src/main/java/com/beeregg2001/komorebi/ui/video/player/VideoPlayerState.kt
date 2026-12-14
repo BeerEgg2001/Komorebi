@@ -195,10 +195,9 @@ class VideoPlayerState {
         // ★ 追加: 字幕キー (項目5 段階3)。KeyAction.TOGGLE_CAPTIONS は scope が BOTH なので、
         // ライブ視聴だけでなく録画再生でも効かないと筋が通らない。
         if (keyAction == KeyAction.TOGGLE_CAPTIONS) {
-            if (isActionUp) {
-                onShowControlsChange(true)
-                onToggleCaptions()
-            }
+            // 再生位置を変えるキーと違い、字幕の切り替えではコントロールを出さない。
+            // 操作の結果はトーストで分かるので、押すたびに UI が現れると邪魔になる。
+            if (isActionUp) onToggleCaptions()
             return true
         }
 
