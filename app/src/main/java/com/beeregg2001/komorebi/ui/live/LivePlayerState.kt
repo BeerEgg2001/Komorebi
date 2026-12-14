@@ -14,6 +14,8 @@ import com.beeregg2001.komorebi.data.model.StreamQuality
 import com.beeregg2001.komorebi.data.model.StreamSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import com.beeregg2001.komorebi.data.keybinding.KeyBindingResolver
+import com.beeregg2001.komorebi.data.keybinding.KeyAction
 
 data class SignalMetadata(
     val videoRes: String = "-",
@@ -31,6 +33,25 @@ enum class LCropMode { HIDDEN, MENU, DIRECT_ADJUST }
 enum class ZoomOrigin { TopLeft, TopRight, BottomLeft, BottomRight }
 
 @Stable
+
+/**
+ * 画面の操作に使うキー。未割当キーとして記録しない。
+ *
+ * これらは利用者が割り当てを変える対象ではなく、記録しても
+ * 「最後に押された未割当キー」が十字キーで埋まるだけで役に立たない。
+ */
+private val NAVIGATION_KEY_CODES = setOf(
+    android.view.KeyEvent.KEYCODE_DPAD_UP,
+    android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+    android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+    android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+    android.view.KeyEvent.KEYCODE_ENTER,
+    android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+    android.view.KeyEvent.KEYCODE_BACK,
+    android.view.KeyEvent.KEYCODE_ESCAPE
+)
+
 class LivePlayerState(
     val context: Context
 ) {
@@ -82,6 +103,14 @@ class LivePlayerState(
 
     var lCropEnabled by mutableStateOf(false)
     var lCropMode by mutableStateOf(LCropMode.HIDDEN)
+    /**
+     * keyCode と論理アクションの対応。
+     *
+     * DataStore から読み込むまでは既定値を使う。標準的な keyCode なら既定値で効くため、
+     * 読み込み待ちで操作を取りこぼすことがない。詳細は docs/design/key_binding.md を参照。
+     */
+    var keyBindings by mutableStateOf(KeyBindingResolver.DEFAULT)
+
     var lCropZoom by mutableFloatStateOf(100f)
     var lCropX by mutableFloatStateOf(0f)
     var lCropY by mutableFloatStateOf(0f)
@@ -118,6 +147,38 @@ class LivePlayerState(
         retryKey++
     }
 
+    /**
+     * 現在のチャンネルから [direction] 個ぶん離れたチャンネルへ切り替える。
+     *
+     * [direction] は +1 で次、-1 で前。同じ放送種別のグループ内で巡回し、
+     * 端まで来たら反対側の端へ回る (従来の左右キーの挙動をそのまま踏襲している)。
+     *
+     * 切り替えるときはオーバーレイを畳む。選局したのに前の番組の情報が
+     * 残って見えると紛らわしいため。
+     */
+    private fun switchChannelRelative(
+        currentChannelItem: Channel,
+        groupedChannels: Map<String, List<Channel>>,
+        direction: Int,
+        onChannelSelect: (Channel) -> Unit,
+        onShowOverlayChange: (Boolean) -> Unit,
+        onManualOverlayChange: (Boolean) -> Unit,
+        onPinnedOverlayChange: (Boolean) -> Unit
+    ) {
+        val group = groupedChannels.values
+            .find { list -> list.any { it.id == currentChannelItem.id } } ?: return
+        val index = group.indexOfFirst { it.id == currentChannelItem.id }
+        if (index == -1 || group.isEmpty()) return
+
+        // 剰余が負になり得るので size を足してから丸める
+        val next = ((index + direction) % group.size + group.size) % group.size
+
+        onManualOverlayChange(false)
+        onPinnedOverlayChange(false)
+        onShowOverlayChange(false)
+        onChannelSelect(group[next])
+    }
+
     fun handleKeyEvent(
         keyEvent: KeyEvent,
         isSubMenuOpen: Boolean,
@@ -137,7 +198,14 @@ class LivePlayerState(
         onMiniListToggle: (Boolean) -> Unit,
         onShowToast: (String) -> Unit,
         onPiPRequested: () -> Unit,
-        onBackPressed: () -> Unit
+        onBackPressed: () -> Unit,
+        // ★ 追加: 論理アクションに対応する処理 (項目5 段階3)。
+        // リモコンの専用キーから直接呼べるようにするためのもので、
+        // キーが割り当てられていなければ呼ばれない。
+        onOpenGuide: () -> Unit = {},
+        onToggleCaptions: () -> Unit = {},
+        // ★ 追加: 割り当てのないキーが押されたときに呼ばれる (項目5 段階5)
+        onUnassignedKey: (Int) -> Unit = {}
     ): Boolean {
         if (lCropMode == LCropMode.DIRECT_ADJUST) {
             val keyCode = keyEvent.nativeKeyEvent.keyCode
@@ -188,6 +256,63 @@ class LivePlayerState(
 
         if (isActionDown) {
             this.lastInteractionTime = System.currentTimeMillis()
+        }
+
+        // ★ 追加: リモコンの専用キー (項目5 段階3)。
+        // 十字キーや決定キーより先に見るのは、専用キーは画面の状態によらず
+        // 同じ働きをするべきだから。サブメニューを開いていても選局できる。
+        // 割り当てのないキーはここを素通りし、従来どおりの処理へ進む。
+        if (isActionDown) {
+            when (keyBindings.actionOf(keyCode)) {
+                KeyAction.CHANNEL_UP -> {
+                    switchChannelRelative(
+                        currentChannelItem, groupedChannels, 1,
+                        onChannelSelect, onShowOverlayChange,
+                        onManualOverlayChange, onPinnedOverlayChange
+                    )
+                    return true
+                }
+
+                KeyAction.CHANNEL_DOWN -> {
+                    switchChannelRelative(
+                        currentChannelItem, groupedChannels, -1,
+                        onChannelSelect, onShowOverlayChange,
+                        onManualOverlayChange, onPinnedOverlayChange
+                    )
+                    return true
+                }
+
+                KeyAction.OPEN_GUIDE -> {
+                    onOpenGuide()
+                    return true
+                }
+
+                KeyAction.SHOW_INFO -> {
+                    // 情報キーは「出す」だけでなく「消す」もできたほうが扱いやすい。
+                    // 手動で出したオーバーレイが表示中なら畳む。
+                    if (showOverlay && isManualOverlay) {
+                        onManualOverlayChange(false)
+                        onPinnedOverlayChange(false)
+                        onShowOverlayChange(false)
+                    } else {
+                        onManualOverlayChange(true)
+                        onShowOverlayChange(true)
+                    }
+                    return true
+                }
+
+                KeyAction.TOGGLE_CAPTIONS -> {
+                    onToggleCaptions()
+                    return true
+                }
+
+                // ★ 追加: どのアクションにも割り当てられていないキーを記録する (項目5 段階5)。
+                // 利用者が設定画面で自分のリモコンの keyCode を調べられるようにするため。
+                // 画面操作に使うキーは記録しない。十字キーで埋まってしまうと役に立たない。
+                null -> if (keyCode !in NAVIGATION_KEY_CODES) onUnassignedKey(keyCode)
+
+                else -> Unit
+            }
         }
 
         if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || keyCode == android.view.KeyEvent.KEYCODE_ENTER) {
@@ -285,19 +410,24 @@ class LivePlayerState(
                         currentGroupList.indexOfFirst { it.id == currentChannelItem.id }
                     if (currentIndex != -1) {
                         when (keyCode) {
+                            // ★ 修正: 選局の処理は switchChannelRelative() へ寄せた。
+                            // CHANNEL_UP / CHANNEL_DOWN キーと同じ道を通すことで、
+                            // 片方だけ挙動が変わってしまうのを防ぐ。
                             android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                onManualOverlayChange(false)
-                                onPinnedOverlayChange(false)
-                                onShowOverlayChange(false)
-                                onChannelSelect(currentGroupList[if (currentIndex > 0) currentIndex - 1 else currentGroupList.size - 1])
+                                switchChannelRelative(
+                                    currentChannelItem, groupedChannels, -1,
+                                    onChannelSelect, onShowOverlayChange,
+                                    onManualOverlayChange, onPinnedOverlayChange
+                                )
                                 return true
                             }
 
                             android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                onManualOverlayChange(false)
-                                onPinnedOverlayChange(false)
-                                onShowOverlayChange(false)
-                                onChannelSelect(currentGroupList[if (currentIndex < currentGroupList.size - 1) currentIndex + 1 else 0])
+                                switchChannelRelative(
+                                    currentChannelItem, groupedChannels, 1,
+                                    onChannelSelect, onShowOverlayChange,
+                                    onManualOverlayChange, onPinnedOverlayChange
+                                )
                                 return true
                             }
                         }

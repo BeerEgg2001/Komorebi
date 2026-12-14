@@ -1390,6 +1390,20 @@ fun SettingsScreen(
         // activeDialog とは別に持っている。押されたキーをすべて拾う必要があり、
         // 他のダイアログと同じ仕組みに乗せると、ダイアログ側のキー処理と噛み合わないため。
         uiState.assigningKeyAction?.let { action ->
+            // ダイアログを閉じたあと、開く前にいた項目へフォーカスを戻す。
+            // これをしないと、閉じた時点でフォーカスの行き先が無くなり操作できなくなる。
+            // activeDialog 側の closeDialog と同じ手順を踏む。
+            val closeAssignDialog = {
+                uiState.assigningKeyAction = null
+                uiState.isRestoringFocus = true
+                scope.launch {
+                    delay(300)
+                    uiState.restoreFocusRequester?.safeRequestFocus("KeyAssign_Restore")
+                    delay(100)
+                    uiState.isRestoringFocus = false
+                }
+                Unit
+            }
             KeyAssignDialog(
                 action = action,
                 currentCodes = keyBindings[action] ?: action.defaultKeyCodes,
@@ -1398,7 +1412,7 @@ fun SettingsScreen(
                     // 利用者に黙って奪うと分かりにくいので、どこから移したかを伝える。
                     val conflicting = keyBindings.entries
                         .firstOrNull { (a, codes) -> a != action && code in codes }?.key
-                    uiState.assigningKeyAction = null
+                    closeAssignDialog()
                     scope.launch {
                         keyBindingRepository.assign(action, code)
                         val moved = conflicting?.let { "（「${it.displayName}」から移しました）" } ?: ""
@@ -1410,7 +1424,7 @@ fun SettingsScreen(
                     }
                 },
                 onReset = {
-                    uiState.assigningKeyAction = null
+                    closeAssignDialog()
                     scope.launch {
                         keyBindingRepository.resetToDefault(action)
                         toastMessage = String.format(
@@ -1418,7 +1432,7 @@ fun SettingsScreen(
                         )
                     }
                 },
-                onDismiss = { uiState.assigningKeyAction = null }
+                onDismiss = closeAssignDialog
             )
         }
 

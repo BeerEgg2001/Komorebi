@@ -145,6 +145,9 @@ fun KeyBindingSettingsContent(
                     .focusProperties {
                         left = sidebarR
                         up = itemRs.getOrNull(resetIndex - 1) ?: FocusRequester.Cancel
+                        // ★ 末尾なので下は止める。指定しないと Compose が最も近い
+                        // focusable を探しに行き、サイドバーの「ホームに戻る」へ飛ぶ。
+                        down = FocusRequester.Cancel
                     },
                 onClick = { onClick(itemRs[resetIndex]); onResetAll() }
             )
