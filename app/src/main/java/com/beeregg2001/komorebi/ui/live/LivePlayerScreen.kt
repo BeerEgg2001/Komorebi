@@ -200,6 +200,19 @@ fun LivePlayerScreen(
     }
     val isSubtitleEnabled by subtitleEnabledState
 
+    // ★ 修正: 字幕の切り替えをここへまとめ、サブメニューとリモコンの字幕キーの
+    // 両方から呼ぶようにした。以前はキー側がトーストを出しておらず、
+    // 切り替わったのかどうか利用者から分からなかった。
+    val toggleSubtitle: () -> Unit = {
+        subtitleEnabledState.value = !subtitleEnabledState.value
+        onShowToast(
+            String.format(
+                AppStrings.TOAST_SUBTITLE_CHANGED,
+                if (subtitleEnabledState.value) AppStrings.STATE_SHOW else AppStrings.STATE_HIDE
+            )
+        )
+    }
+
     val reserves by reserveViewModel.reserves.collectAsState()
     val activeReserve = remember(reserves, currentChannelItem.programPresent?.id) {
         reserves.find { it.program.id == currentChannelItem.programPresent?.id }
@@ -675,8 +688,7 @@ fun LivePlayerScreen(
                     onPiPRequested = onPiPRequested,
                     onBackPressed = onBackPressed,
                     onOpenGuide = onOpenGuide,
-                    // 字幕キーは画面内の状態をそのまま反転させるだけで済む
-                    onToggleCaptions = { subtitleEnabledState.value = !subtitleEnabledState.value }
+                    onToggleCaptions = toggleSubtitle
                 )
             }
     ) {
@@ -1038,15 +1050,7 @@ fun LivePlayerScreen(
                     }
                     onShowToast("音声: ${if (ps.currentAudioMode == AudioMode.MAIN) "主音声" else "副音声"}")
                 },
-                onSubtitleToggle = {
-                    subtitleEnabledState.value = !subtitleEnabledState.value
-                    onShowToast(
-                        String.format(
-                            AppStrings.TOAST_SUBTITLE_CHANGED,
-                            if (subtitleEnabledState.value) AppStrings.STATE_SHOW else AppStrings.STATE_HIDE
-                        )
-                    )
-                },
+                onSubtitleToggle = toggleSubtitle,
                 onSubtitleLanguageToggle = {
                     val nextLanguageId = if (currentSubtitleLanguageId == 1) 2 else 1
                     if (isDualSubtitleActive) {
