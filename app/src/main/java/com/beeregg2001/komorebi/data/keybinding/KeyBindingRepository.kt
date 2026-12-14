@@ -56,8 +56,13 @@ class KeyBindingRepository @Inject constructor(
                     // 削除されたアクション名が残っていても無視する
                     val action = KeyAction.entries.firstOrNull { it.name == key } ?: continue
                     val arr = obj.optJSONArray(key) ?: continue
-                    val codes = buildSet { for (i in 0 until arr.length()) add(arr.getInt(i)) }
-                    if (codes.isNotEmpty()) put(action, codes)
+                    // ★ 重要: 空のまま保存する。
+                    // 別のアクションへキーを移すと、元のアクションは空になる。
+                    // ここで空を読み飛ばすと「保存されていない」扱いになり、
+                    // 次に読み込んだとき既定値が復活してしまう。そうなると同じ keyCode が
+                    // 2つのアクションに付き、byKeyCode (Map) では後勝ちになるため、
+                    // 片方の画面でしかキーが効かなくなる。
+                    put(action, buildSet { for (i in 0 until arr.length()) add(arr.getInt(i)) })
                 }
             }
         }.onFailure {
@@ -137,8 +142,11 @@ class KeyBindingRepository @Inject constructor(
  * 画面側はこれを保持して使う。
  */
 class KeyBindingResolver(private val bindings: Map<KeyAction, Set<Int>>) {
+    // 同じ keyCode が複数のアクションに付いていると、ここで後勝ちになる。
+    // assign() が移動元から取り除くため通常は起きないが、既定値どうしが
+    // ぶつかっている場合などに備え、先に入ったものを優先する。
     private val byKeyCode: Map<Int, KeyAction> = buildMap {
-        for ((action, codes) in bindings) for (code in codes) put(code, action)
+        for ((action, codes) in bindings) for (code in codes) putIfAbsent(code, action)
     }
 
     fun actionOf(keyCode: Int): KeyAction? = byKeyCode[keyCode]

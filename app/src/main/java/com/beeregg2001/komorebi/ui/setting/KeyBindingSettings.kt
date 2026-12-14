@@ -272,19 +272,10 @@ fun KeyAssignDialog(
                     color = colors.textSecondary
                 )
                 Spacer(24.dp)
-                // ボタンにフォーカスを渡すとキーを拾えなくなるため、
-                // 既定に戻す操作はダイアログ内のキー操作ではなく一覧側から行う想定。
-                // ここでは説明だけを出す。
-                Button(
-                    onClick = onReset,
-                    colors = ButtonDefaults.colors(
-                        containerColor = colors.textPrimary.copy(alpha = 0.1f),
-                        contentColor = colors.textPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusProperties { canFocus = false }
-                ) { Text(AppStrings.KEY_BINDING_DIALOG_RESET) }
+                // ★ 修正: ここに「既定に戻す」ボタンを置いていたが、このダイアログは
+                // 押されたキーをすべて拾うためボタンへフォーカスを渡せず、押せなかった。
+                // 表示だけされて選べないのは紛らわしいので取り除き、
+                // 既定へ戻す操作は一覧の「すべて既定に戻す」に集約する。
             }
         }
     }
