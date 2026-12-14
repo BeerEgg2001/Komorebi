@@ -219,6 +219,30 @@ object AppStrings {
     const val SETTINGS_INPUT_CF_CLIENT_SECRET = "Cloudflare Access Client Secret"
     const val SETTINGS_VALUE_CF_SET = "設定済み"
 
+    // ★ 追加: リモコンキーの割り当て (項目5 段階5)
+    const val SETTINGS_CATEGORY_KEY_BINDING = "リモコンキー"
+    const val KEY_BINDING_SECTION_LIVE = "ライブ視聴"
+    const val KEY_BINDING_SECTION_VIDEO = "録画再生"
+    const val KEY_BINDING_SECTION_DIAGNOSTIC = "キーコードの確認"
+    const val KEY_BINDING_RESET_ALL = "すべて既定に戻す"
+    const val KEY_BINDING_RESET_ALL_TITLE = "キーの割り当てをすべて既定に戻しますか？"
+    const val KEY_BINDING_RESET_ALL_MESSAGE = "お使いのリモコンに合わせて変更した割り当てが、すべて最初の状態に戻ります。"
+    const val KEY_BINDING_RESET_ALL_BUTTON = "既定に戻す"
+    const val KEY_BINDING_LAST_UNASSIGNED = "最後に押された未割当キー"
+    const val KEY_BINDING_LAST_UNASSIGNED_NONE = "まだありません"
+    const val KEY_BINDING_UNASSIGNED = "未割り当て"
+
+    // 割り当てダイアログ
+    const val KEY_BINDING_DIALOG_MESSAGE = "割り当てたいキーを押してください。"
+    const val KEY_BINDING_DIALOG_HINT = "戻るキーを押すと取り消します。"
+    const val KEY_BINDING_DIALOG_CURRENT = "現在の割り当て"
+    const val KEY_BINDING_DIALOG_RESET = "既定に戻す"
+    const val KEY_BINDING_CONFLICT_TITLE = "このキーは別の操作に使われています"
+    const val KEY_BINDING_CONFLICT_MESSAGE = "「%s」に割り当てられています。こちらへ移してよろしいですか？"
+    const val KEY_BINDING_CONFLICT_BUTTON = "移す"
+    const val KEY_BINDING_ASSIGNED_TOAST = "「%s」に %s を割り当てました"
+    const val KEY_BINDING_RESET_TOAST = "「%s」を既定に戻しました"
+
     // ★ 追加: HTTPS の証明書検証に関する設定 (Issue #136)
     const val SETTINGS_SECTION_SECURITY = "セキュリティ"
     const val SETTINGS_ITEM_ALLOW_SELF_SIGNED = "自己署名証明書を許可する"

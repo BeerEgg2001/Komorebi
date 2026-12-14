@@ -206,6 +206,35 @@ enum class ActionScope { LIVE, VIDEO, BOTH }
 
 `rememberVideoPlayerState()` で `KeyBindingRepository.bindings` を Flow のまま購読しているため、設定を変えると即座に反映される。証明書の設定 (`OkHttpClient` が組み立て時点で確定する) とは違い、再起動を促す必要がない。
 
+## 学習UIを作って分かったこと
+
+### ダイアログを開いた決定キーの KeyUp が、そのダイアログに届く
+
+割り当てダイアログは決定キーで開かれる。**その決定キーの KeyUp は、開いた直後のダイアログへ届く。** 何も対策しないと、**押した覚えのない決定キーが即座に割り当てられて閉じる。**
+
+Down と Up が揃ったものだけを受け付けることで、開く操作の Up を読み飛ばせる。
+
+```kotlin
+KeyEventType.KeyDown -> sawKeyDown = true
+KeyEventType.KeyUp -> if (sawKeyDown) { /* ここで初めて割り当てる */ }
+```
+
+### サイドバーが指す FocusRequester に、実際の項目を結び付ける
+
+設定画面のサイドバーは、右キーの移動先を `itemFocusRequesters[カテゴリ番号][0]` としている。
+
+```kotlin
+val targetR = itemFocusRequesters.getOrNull(index)?.firstOrNull() ?: FocusRequester.Default
+```
+
+新しいカテゴリの中で**独自に `remember` した FocusRequester を使うと、サイドバーの `right` はどこにも付いていないものを指す**ことになり、**右キーで項目側へ入れなくなる。** 先頭の項目だけは呼び出し元から受け取る必要がある。
+
+### カテゴリを足すと既存の番号がずれる
+
+`MainRootScreen` が Gemini API キーの設定へ飛ぶとき、**カテゴリ番号 8（ラボ設定）を直接指定している。** 手前に新しいカテゴリを挿すとここがずれるため、**ラボ設定より後ろへ追加した。**
+
+番号で指し示している箇所がほかにもないか、カテゴリを増やす前に `grep` で確かめる。
+
 ## 項目12（フォーカス管理）との関係
 
 backlog には「項目12 と合わせて1本の設計案件として扱うのが効率的」と記していたが、**調査の結果、分けられると判断した。**

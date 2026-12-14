@@ -50,6 +50,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import java.time.LocalTime
 import kotlinx.coroutines.withContext
 import com.beeregg2001.komorebi.common.restartApp
+import dagger.hilt.android.EntryPointAccessors
+import com.beeregg2001.komorebi.di.KeyBindingEntryPoint
+import com.beeregg2001.komorebi.data.keybinding.KeyAction
 
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -65,6 +68,19 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    // ★ 追加: キーの割り当て (項目5 段階5)。
+    // Composable から Repository を取り出すため EntryPoint を使う。
+    val keyBindingRepository = remember(context) {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            KeyBindingEntryPoint::class.java
+        ).keyBindingRepository()
+    }
+    val keyBindings by keyBindingRepository.bindings
+        .collectAsState(initial = KeyAction.entries.associateWith { it.defaultKeyCodes })
+    val lastUnassignedKeyCode by keyBindingRepository.lastUnassignedKeyCode
+        .collectAsState(initial = null)
     val repository = remember { SettingsRepository(context) }
     val colors = KomorebiTheme.colors
     val currentTime = remember { LocalTime.now() }
@@ -112,6 +128,10 @@ fun SettingsScreen(
         Category("番組表設定", Icons.Default.GridOn),
         Category(AppStrings.SETTINGS_CATEGORY_COMMENT, Icons.Default.Tv),
         Category(AppStrings.SETTINGS_CATEGORY_LAB, Icons.Default.Science),
+        // ★ 追加: リモコンキーの割り当て (項目5 段階5)。
+        // ラボ設定(8)より後ろへ入れているのは、MainRootScreen が Gemini API キーへ
+        // 飛ぶときにカテゴリ番号 8 を直接指定しているため。手前に挿すとそこがずれる。
+        Category(AppStrings.SETTINGS_CATEGORY_KEY_BINDING, Icons.Default.SettingsRemote),
         Category(AppStrings.SETTINGS_CATEGORY_APP_INFO, Icons.Default.Info)
     )
     val categoryFocusRequesters = remember { List(categories.size) { FocusRequester() } }
@@ -188,6 +208,9 @@ fun SettingsScreen(
                 FocusRequester()
             ),
             listOf(FocusRequester(), FocusRequester(), FocusRequester()),
+            // リモコンキー: 項目数はアクション数で決まるため、ここでは使わない
+            // (KeyBindingSettingsContent 側で remember して持つ)
+            listOf(FocusRequester()),
             // アプリ情報: 「テレビ再生能力」「オープンソースライセンス」の2項目
             listOf(FocusRequester(), FocusRequester())
         )
@@ -1225,13 +1248,29 @@ fun SettingsScreen(
                             uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 8
                         }
 
-                        9 -> AppInfoContent(
+                        // ★ 追加: リモコンキーの割り当て (項目5 段階5)
+                        9 -> KeyBindingSettingsContent(
+                            bindings = keyBindings,
+                            lastUnassignedKeyCode = lastUnassignedKeyCode,
+                            onAssign = { uiState.assigningKeyAction = it },
+                            onResetAll = {
+                                uiState.activeDialog = SettingDialogState.ConfirmClear(
+                                    title = AppStrings.KEY_BINDING_RESET_ALL_TITLE,
+                                    message = AppStrings.KEY_BINDING_RESET_ALL_MESSAGE,
+                                    confirmButtonText = AppStrings.KEY_BINDING_RESET_ALL_BUTTON
+                                ) { scope.launch { keyBindingRepository.resetAll() } }
+                            },
+                            firstItemR = itemFocusRequesters[9][0],
+                            sidebarR = categoryFocusRequesters[9]
+                        ) { uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 9 }
+
+                        10 -> AppInfoContent(
                             { uiState.activeDialog = SettingDialogState.Licenses },
                             { uiState.activeDialog = SettingDialogState.DeviceCapabilities },
-                            itemFocusRequesters[9][0],
-                            itemFocusRequesters[9][1],
-                            categoryFocusRequesters[9]
-                        ) { uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 9 }
+                            itemFocusRequesters[10][0],
+                            itemFocusRequesters[10][1],
+                            categoryFocusRequesters[10]
+                        ) { uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 10 }
                     }
                     Spacer(Modifier.height(32.dp))
                 }
@@ -1346,6 +1385,43 @@ fun SettingsScreen(
 
             else -> {}
         }
+
+        // ★ 追加: キーの割り当てダイアログ (項目5 段階5)。
+        // activeDialog とは別に持っている。押されたキーをすべて拾う必要があり、
+        // 他のダイアログと同じ仕組みに乗せると、ダイアログ側のキー処理と噛み合わないため。
+        uiState.assigningKeyAction?.let { action ->
+            KeyAssignDialog(
+                action = action,
+                currentCodes = keyBindings[action] ?: action.defaultKeyCodes,
+                onAssign = { code ->
+                    // 同じキーが別のアクションに割り当てられていたら、そちらから外れる。
+                    // 利用者に黙って奪うと分かりにくいので、どこから移したかを伝える。
+                    val conflicting = keyBindings.entries
+                        .firstOrNull { (a, codes) -> a != action && code in codes }?.key
+                    uiState.assigningKeyAction = null
+                    scope.launch {
+                        keyBindingRepository.assign(action, code)
+                        val moved = conflicting?.let { "（「${it.displayName}」から移しました）" } ?: ""
+                        toastMessage = String.format(
+                            AppStrings.KEY_BINDING_ASSIGNED_TOAST,
+                            action.displayName,
+                            describeKeyCode(code)
+                        ) + moved
+                    }
+                },
+                onReset = {
+                    uiState.assigningKeyAction = null
+                    scope.launch {
+                        keyBindingRepository.resetToDefault(action)
+                        toastMessage = String.format(
+                            AppStrings.KEY_BINDING_RESET_TOAST, action.displayName
+                        )
+                    }
+                },
+                onDismiss = { uiState.assigningKeyAction = null }
+            )
+        }
+
         GlobalToast(message = toastMessage)
     }
 }

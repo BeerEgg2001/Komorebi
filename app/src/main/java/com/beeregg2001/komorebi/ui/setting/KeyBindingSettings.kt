@@ -1,0 +1,293 @@
+package com.beeregg2001.komorebi.ui.setting
+
+import android.view.KeyEvent as NativeKeyEvent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.SurfaceDefaults
+import androidx.tv.material3.Text
+import com.beeregg2001.komorebi.common.AppStrings
+import com.beeregg2001.komorebi.common.safeRequestFocus
+import com.beeregg2001.komorebi.data.keybinding.ActionScope
+import com.beeregg2001.komorebi.data.keybinding.KeyAction
+import com.beeregg2001.komorebi.ui.theme.KomorebiTheme
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+
+/**
+ * keyCode を利用者に見せるための表記。
+ *
+ * Android が名前を持っているキーはその名前を添える。知らないキーコードでも
+ * 数値だけは出す。**利用者が自分のリモコンのキーを識別できることが目的**なので、
+ * 名前が分からないからといって伏せてしまうと役に立たない。
+ */
+fun describeKeyCode(keyCode: Int): String {
+    val name = runCatching { NativeKeyEvent.keyCodeToString(keyCode) }.getOrNull()
+    // keyCodeToString は未知のキーに "KEYCODE_(1234)" のような文字列を返す
+    val readable = name?.removePrefix("KEYCODE_")?.takeIf { it.isNotBlank() && !it.startsWith("(") }
+    return if (readable != null) "$readable ($keyCode)" else "キーコード $keyCode"
+}
+
+/** 複数割り当てられている場合も含めた表記。未割り当てならその旨を返す。 */
+fun describeKeyCodes(codes: Set<Int>): String =
+    if (codes.isEmpty()) AppStrings.KEY_BINDING_UNASSIGNED
+    else codes.sorted().joinToString(" / ") { describeKeyCode(it) }
+
+@Composable
+fun KeyBindingSettingsContent(
+    bindings: Map<KeyAction, Set<Int>>,
+    lastUnassignedKeyCode: Int?,
+    onAssign: (KeyAction) -> Unit,
+    onResetAll: () -> Unit,
+    // ★ サイドバーから右キーで入ってくる先。SettingScreen が持つ
+    // itemFocusRequesters[カテゴリ番号][0] がここへ渡される。
+    // 独自に remember したものを使うと、サイドバーの right が
+    // どこにも付いていない FocusRequester を指すことになり、右キーで入れなくなる。
+    firstItemR: FocusRequester,
+    sidebarR: FocusRequester,
+    onClick: (FocusRequester) -> Unit
+) {
+    val liveActions = remember { KeyAction.forScope(ActionScope.LIVE) }
+    val videoActions = remember { KeyAction.forScope(ActionScope.VIDEO) }
+    // 項目の数はアクションの数で決まるので、ここで確保する
+    // 先頭だけは呼び出し元から受け取る (サイドバーの移動先になっているため)
+    val itemRs = remember(liveActions.size, videoActions.size, firstItemR) {
+        listOf(firstItemR) + List(liveActions.size + videoActions.size) { FocusRequester() }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Text(
+            AppStrings.SETTINGS_CATEGORY_KEY_BINDING,
+            style = MaterialTheme.typography.headlineSmall,
+            color = KomorebiTheme.colors.textPrimary,
+            fontWeight = FontWeight.Bold
+        )
+
+        SettingsSection(AppStrings.KEY_BINDING_SECTION_LIVE) {
+            liveActions.forEachIndexed { index, action ->
+                KeyBindingItem(
+                    action = action,
+                    codes = bindings[action] ?: action.defaultKeyCodes,
+                    requester = itemRs[index],
+                    up = itemRs.getOrNull(index - 1),
+                    down = itemRs.getOrNull(index + 1),
+                    sidebarR = sidebarR,
+                    onClick = { onClick(itemRs[index]); onAssign(action) }
+                )
+            }
+        }
+
+        SettingsSection(AppStrings.KEY_BINDING_SECTION_VIDEO) {
+            videoActions.forEachIndexed { i, action ->
+                val index = liveActions.size + i
+                KeyBindingItem(
+                    action = action,
+                    codes = bindings[action] ?: action.defaultKeyCodes,
+                    requester = itemRs[index],
+                    up = itemRs.getOrNull(index - 1),
+                    down = itemRs.getOrNull(index + 1),
+                    sidebarR = sidebarR,
+                    onClick = { onClick(itemRs[index]); onAssign(action) }
+                )
+            }
+        }
+
+        SettingsSection(AppStrings.KEY_BINDING_SECTION_DIAGNOSTIC) {
+            // 割り当てのないキーが押されたら、その keyCode をここに出す。
+            // 利用者が自分のリモコンのキーコードを自力で調べられるようにするためで、
+            // 問い合わせを受けたときも「ここの表示を教えてください」で済む。
+            SettingItem(
+                AppStrings.KEY_BINDING_LAST_UNASSIGNED,
+                lastUnassignedKeyCode?.let { describeKeyCode(it) }
+                    ?: AppStrings.KEY_BINDING_LAST_UNASSIGNED_NONE,
+                Icons.Default.HelpOutline,
+                modifier = Modifier.focusProperties { left = sidebarR },
+                onClick = {}
+            )
+
+            val resetIndex = itemRs.lastIndex
+            SettingItem(
+                AppStrings.KEY_BINDING_RESET_ALL,
+                "",
+                Icons.Default.RestartAlt,
+                modifier = Modifier
+                    .focusRequester(itemRs[resetIndex])
+                    .focusProperties {
+                        left = sidebarR
+                        up = itemRs.getOrNull(resetIndex - 1) ?: FocusRequester.Cancel
+                    },
+                onClick = { onClick(itemRs[resetIndex]); onResetAll() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun KeyBindingItem(
+    action: KeyAction,
+    codes: Set<Int>,
+    requester: FocusRequester,
+    up: FocusRequester?,
+    down: FocusRequester?,
+    sidebarR: FocusRequester,
+    onClick: () -> Unit
+) {
+    SettingItem(
+        action.displayName,
+        describeKeyCodes(codes),
+        Icons.Default.Keyboard,
+        modifier = Modifier
+            .focusRequester(requester)
+            .focusProperties {
+                left = sidebarR
+                up?.let { this.up = it }
+                down?.let { this.down = it }
+            },
+        onClick = onClick
+    )
+}
+
+/**
+ * 押されたキーを受け取って割り当てるダイアログ。
+ *
+ * **ここだけはナビゲーションキーも含めてすべてのキーを横取りする。**
+ * 「押されたキーを記録する」という性質上そうせざるを得ないが、
+ * **戻るキーだけは割り当て対象から外し、常に取り消しとして扱う。**
+ * これを忘れるとダイアログから出られなくなる。
+ */
+@Composable
+fun KeyAssignDialog(
+    action: KeyAction,
+    currentCodes: Set<Int>,
+    onAssign: (Int) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = KomorebiTheme.colors
+    val captureRequester = remember { FocusRequester() }
+    LaunchedEffect(action) { captureRequester.safeRequestFocus("KeyAssignDialog") }
+
+    // ★ 重要: このダイアログは決定キーで開かれるため、**開いた操作の KeyUp がここへ届く**。
+    // それを拾ってしまうと、押した覚えのない決定キーが即座に割り当てられて閉じる。
+    // Down と Up が揃ったものだけを受け付けることで、開く操作の Up を読み飛ばす。
+    var sawKeyDown by remember(action) { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.85f))
+            .focusRequester(captureRequester)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                val code = event.nativeKeyEvent.keyCode
+                when (event.type) {
+                    KeyEventType.KeyDown -> sawKeyDown = true
+
+                    KeyEventType.KeyUp -> {
+                        // このダイアログを開いた操作の Up は読み飛ばす
+                        if (sawKeyDown) {
+                            when (code) {
+                                // 戻る系は取り消し専用。
+                                // 割り当ててしまうと閉じる手段が無くなる
+                                NativeKeyEvent.KEYCODE_BACK,
+                                NativeKeyEvent.KEYCODE_ESCAPE -> onDismiss()
+
+                                else -> onAssign(code)
+                            }
+                        }
+                    }
+
+                    else -> Unit
+                }
+                // 押されたキーは外へ漏らさない。背後の一覧が動いてしまうため
+                true
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            colors = SurfaceDefaults.colors(containerColor = colors.surface),
+            modifier = Modifier.width(560.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = action.displayName,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(16.dp)
+                Text(
+                    text = AppStrings.KEY_BINDING_DIALOG_MESSAGE,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(12.dp)
+                Text(
+                    text = "${AppStrings.KEY_BINDING_DIALOG_CURRENT}: ${describeKeyCodes(currentCodes)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary
+                )
+                Spacer(24.dp)
+                Text(
+                    text = AppStrings.KEY_BINDING_DIALOG_HINT,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+                Spacer(24.dp)
+                // ボタンにフォーカスを渡すとキーを拾えなくなるため、
+                // 既定に戻す操作はダイアログ内のキー操作ではなく一覧側から行う想定。
+                // ここでは説明だけを出す。
+                Button(
+                    onClick = onReset,
+                    colors = ButtonDefaults.colors(
+                        containerColor = colors.textPrimary.copy(alpha = 0.1f),
+                        contentColor = colors.textPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusProperties { canFocus = false }
+                ) { Text(AppStrings.KEY_BINDING_DIALOG_RESET) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Spacer(height: androidx.compose.ui.unit.Dp) {
+    Box(modifier = Modifier.height(height))
+}
