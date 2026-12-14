@@ -114,7 +114,9 @@ class VideoPlayerState {
         onPause: () -> Unit,
         onPlay: () -> Unit,
         onSkipPreviousChapter: () -> Unit = {},
-        onSkipNextChapter: () -> Unit = {}
+        onSkipNextChapter: () -> Unit = {},
+        // ★ 追加: 字幕キーから呼ばれる (項目5 段階3)。割り当てが無ければ呼ばれない。
+        onToggleCaptions: () -> Unit = {}
     ): Boolean {
         if (isPiPMode) return false
         val keyCode = keyEvent.nativeKeyEvent.keyCode
