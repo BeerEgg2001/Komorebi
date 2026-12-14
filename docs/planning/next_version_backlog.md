@@ -965,7 +965,17 @@ Compose のキーイベントは「フォーカスされた要素とその祖先
 | h | LibVLC を作り直したとき**旧インスタンスが release されない**／`AndroidView` の `factory` が1回しか呼ばれず **`attachViews()` が張り直されない** |
 | i | **DVD-Video の ISO が構造的に非対応**（`--disable-dvdnav`）。拡張子で弾いて明示する対応が未実施。README には記載済み（PR #145） |
 
-### 6. SMB ゲスト接続の恒久対応 — **保留**
+### 6. SMB 再生の色反転（赤と青の入れ替わり） — **保留**
+
+詳細は [`docs/design/smb_color_inversion.md`](../design/smb_color_inversion.md)。**原因は特定済み、対応は未決。**
+
+- **Fire TV Stick 4K Max 第1世代（MT8696 / Android 9）で、SMB 再生時だけ R と B が入れ替わる。** ライブ視聴・通常の録画再生（Media3）では起きない
+- 4つの候補を検証し、**libVLC が MT8696 の MediaCodec 出力を誤解釈している**ことを特定した（`-vv`・描画先・自前ビルドはいずれも無関係、SW デコードにすると正常）
+- **同じ端末で Media3 は正常**なので、MediaCodec 自体の不具合ではない
+- 対応案は A:端末判定で SW デコード（4K H.265 が破綻する恐れ）、B:libVLC のオプションで回避（効くか未知数）、C:Media3 へ移行（根本解決だが大規模）、D:制約として記録。**現状は D**
+- 次の一歩は、**他の MediaTek 機でも起きるかの確認**。広く起きるなら案A は成り立たない
+
+### 7. SMB ゲスト接続の恒久対応 — **保留**
 
 詳細は [`docs/design/smb_guest_auth.md`](../design/smb_guest_auth.md)。**原因は確定、対応方針は未決。**
 
