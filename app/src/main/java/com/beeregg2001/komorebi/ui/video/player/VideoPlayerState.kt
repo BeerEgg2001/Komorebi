@@ -191,6 +191,17 @@ class VideoPlayerState {
         // 既定値は従来ここに書かれていた keyCode をそのまま引き継いでいるので挙動は変わらない。
         // 詳細は docs/design/key_binding.md を参照。
         val keyAction = keyBindings.actionOf(keyCode)
+
+        // ★ 追加: 字幕キー (項目5 段階3)。KeyAction.TOGGLE_CAPTIONS は scope が BOTH なので、
+        // ライブ視聴だけでなく録画再生でも効かないと筋が通らない。
+        if (keyAction == KeyAction.TOGGLE_CAPTIONS) {
+            if (isActionUp) {
+                onShowControlsChange(true)
+                onToggleCaptions()
+            }
+            return true
+        }
+
         val isMediaRewind = keyAction == KeyAction.SEEK_BACKWARD
         val isMediaFastForward = keyAction == KeyAction.SEEK_FORWARD
         val isPreviousChapterKey = keyAction == KeyAction.CHAPTER_PREV
