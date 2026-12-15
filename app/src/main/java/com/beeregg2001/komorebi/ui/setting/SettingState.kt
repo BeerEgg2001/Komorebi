@@ -7,6 +7,7 @@ import com.beeregg2001.komorebi.viewmodel.PostRecordingBatch
 import com.beeregg2001.komorebi.viewmodel.SmbServer
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.beeregg2001.komorebi.data.keybinding.KeyAction
 
 @Stable
 class SettingPreferences(
@@ -162,6 +163,12 @@ class SettingUiState(initialCategoryIndex: Int = 0) {
     var selectedCategoryIndex by mutableIntStateOf(initialCategoryIndex)
     var restoreFocusRequester by mutableStateOf<FocusRequester?>(null)
     var restoreCategoryIndex by mutableIntStateOf(-1)
+
+    /**
+     * キーの割り当て待ちのアクション (項目5 段階5)。
+     * null でない間は割り当てダイアログを出し、押されたキーを拾う。
+     */
+    var assigningKeyAction by mutableStateOf<KeyAction?>(null)
     var isSidebarFocused by mutableStateOf(true)
     var isRestoringFocus by mutableStateOf(false)
 }

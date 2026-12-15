@@ -33,6 +33,25 @@ enum class LCropMode { HIDDEN, MENU, DIRECT_ADJUST }
 enum class ZoomOrigin { TopLeft, TopRight, BottomLeft, BottomRight }
 
 @Stable
+
+/**
+ * 画面の操作に使うキー。未割当キーとして記録しない。
+ *
+ * これらは利用者が割り当てを変える対象ではなく、記録しても
+ * 「最後に押された未割当キー」が十字キーで埋まるだけで役に立たない。
+ */
+private val NAVIGATION_KEY_CODES = setOf(
+    android.view.KeyEvent.KEYCODE_DPAD_UP,
+    android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+    android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+    android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+    android.view.KeyEvent.KEYCODE_ENTER,
+    android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+    android.view.KeyEvent.KEYCODE_BACK,
+    android.view.KeyEvent.KEYCODE_ESCAPE
+)
+
 class LivePlayerState(
     val context: Context
 ) {
@@ -184,7 +203,9 @@ class LivePlayerState(
         // リモコンの専用キーから直接呼べるようにするためのもので、
         // キーが割り当てられていなければ呼ばれない。
         onOpenGuide: () -> Unit = {},
-        onToggleCaptions: () -> Unit = {}
+        onToggleCaptions: () -> Unit = {},
+        // ★ 追加: 割り当てのないキーが押されたときに呼ばれる (項目5 段階5)
+        onUnassignedKey: (Int) -> Unit = {}
     ): Boolean {
         if (lCropMode == LCropMode.DIRECT_ADJUST) {
             val keyCode = keyEvent.nativeKeyEvent.keyCode
@@ -284,6 +305,11 @@ class LivePlayerState(
                     onToggleCaptions()
                     return true
                 }
+
+                // ★ 追加: どのアクションにも割り当てられていないキーを記録する (項目5 段階5)。
+                // 利用者が設定画面で自分のリモコンの keyCode を調べられるようにするため。
+                // 画面操作に使うキーは記録しない。十字キーで埋まってしまうと役に立たない。
+                null -> if (keyCode !in NAVIGATION_KEY_CODES) onUnassignedKey(keyCode)
 
                 else -> Unit
             }
