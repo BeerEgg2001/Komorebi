@@ -300,7 +300,7 @@ class EpgViewModel @OptIn(UnstableApi::class)
     }
 
     /** 既存の検索範囲を下回らず、最終放送日04:00境界まで含める。 */
-    private fun epgRangeEnd(now: OffsetDateTime, backend: String): OffsetDateTime {
+    private fun epgRangeEnd(now: OffsetDateTime): OffsetDateTime {
         val dayStart = now.withHour(0).withMinute(0).withSecond(0).withNano(0)
         val lastBroadcastDayEnd = dayStart.plusDays(7).plusHours(4)
         val originalSearchEnd = now.plusDays(7)
@@ -310,10 +310,9 @@ class EpgViewModel @OptIn(UnstableApi::class)
 
     /** 呼出元のJobへ従属させる。delay後の実取得もcancelが伝播する。 */
     private suspend fun preloadEpgDataForSearchNow(availableTypes: List<String>) {
-        val backend = settingsRepository.backendType.first()
         val now = OffsetDateTime.now()
         val start = now.withHour(0).withMinute(0).withSecond(0).withNano(0)
-        val end = epgRangeEnd(now, backend)
+        val end = epgRangeEnd(now)
         coroutineScope {
             availableTypes.map { type ->
                 async(Dispatchers.IO) {
@@ -395,9 +394,8 @@ class EpgViewModel @OptIn(UnstableApi::class)
         epgJob = viewModelScope.launch {
             val typeToFetch = requestedType
             val now = OffsetDateTime.now()
-            val requestBackend = settingsRepository.backendType.first()
             val start = now.withHour(0).withMinute(0).withSecond(0).withNano(0)
-            val end = epgRangeEnd(now, requestBackend)
+            val end = epgRangeEnd(now)
 
             // 成功を維持できるのは同じ種別のデータを表示した場合だけ。
             // 前の放送種別のSuccessを新種別の取得失敗へ流用しない。

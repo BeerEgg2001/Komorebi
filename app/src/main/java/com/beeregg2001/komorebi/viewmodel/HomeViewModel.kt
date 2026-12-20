@@ -234,7 +234,7 @@ class HomeViewModel @Inject constructor(
 
             val allPrograms = types.map { type ->
                 async {
-                    epgRepository.getEpgDataStream(startSearch, endSearch, type)
+                    epgRepository.getHomeEpgDataStream(startSearch, endSearch, type)
                         .take(1)
                         .map { it.getOrNull() ?: emptyList() }
                         .firstOrNull() ?: emptyList()

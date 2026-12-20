@@ -7,7 +7,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
-import com.beeregg2001.komorebi.data.mapper.KonomiDataMapper
 import com.beeregg2001.komorebi.data.model.*
 import com.beeregg2001.komorebi.viewmodel.*
 
@@ -86,7 +85,6 @@ class HomeLauncherState(
     var isCurrentTabContentReady by mutableStateOf(false)
 
     // --- データ保持 ---
-    var watchHistory by mutableStateOf<List<KonomiHistoryProgram>>(emptyList())
     var lastChannels by mutableStateOf<List<Channel>>(emptyList())
     var reserves by mutableStateOf<List<ReserveItem>>(emptyList())
 
@@ -108,11 +106,6 @@ class HomeLauncherState(
     val settingsFocusRequester = FocusRequester()
 
     val safeHouseRequester = FocusRequester()
-
-    val watchHistoryPrograms: List<RecordedProgram>
-        @RequiresApi(Build.VERSION_CODES.O) get() = watchHistory.map {
-            KonomiDataMapper.toDomainModel(it)
-        }
 
     // 直近に onTabSelected を処理したタブ番号。
     // 十字キーでのタブ移動は Row の onPreviewKeyEvent → moveTabByDpad で1回、
@@ -278,7 +271,6 @@ fun rememberHomeLauncherState(
     // 必要になった時点で ViewModel から直接読み出す。
     // isLoadingInitial / isLoadingMore / favoriteBaseballTeams / favoriteBaseballGames は
     // ここで代入していたものの参照箇所が一切なく、リコンポーズを誘発するだけだった。
-    state.watchHistory = homeViewModel.watchHistory.collectAsState().value
     state.lastChannels = homeViewModel.lastWatchedChannelFlow.collectAsState().value
     state.reserves = reserveViewModel.reserves.collectAsState().value
 

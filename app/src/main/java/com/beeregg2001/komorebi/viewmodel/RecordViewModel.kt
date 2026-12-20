@@ -528,7 +528,6 @@ class RecordViewModel @Inject constructor(
         }
     }
 
-    val recordHistoryAvailable: StateFlow<Boolean> = syncEngine.recordCacheReady
     private val _historyResumeError = MutableStateFlow<String?>(null)
     val historyResumeError: StateFlow<String?> = _historyResumeError.asStateFlow()
 

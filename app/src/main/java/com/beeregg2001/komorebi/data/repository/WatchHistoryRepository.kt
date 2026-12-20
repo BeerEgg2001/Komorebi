@@ -16,7 +16,6 @@ import com.beeregg2001.komorebi.data.model.KonomiHistoryProgram
 import com.beeregg2001.komorebi.data.model.RecordedProgram
 import com.google.gson.Gson
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -44,9 +43,6 @@ class WatchHistoryRepository @Inject constructor(
 
     private fun fromRow(row: BackendWatchHistoryEntity): WatchHistoryEntity =
         gson.fromJson(row.payloadJson, WatchHistoryEntity::class.java)
-
-    suspend fun isHistoryOwnedBy(id: Int, backend: String): Boolean =
-        backendHistoryDao.findById(backend, id) != null
 
     @RequiresApi(Build.VERSION_CODES.O)
     fun getWatchHistoryFlow(): Flow<List<KonomiHistoryProgram>> =
@@ -100,7 +96,7 @@ class WatchHistoryRepository @Inject constructor(
     suspend fun saveAllToLocalHistory(entities: List<WatchHistoryEntity>, backend: String) {
         // backendは取得の開始前に確定した値を呼出元から受け取り、
         // 行と所有者を一つのRoomトランザクションに保存する。
-        db.withTransaction { backendHistoryDao.upsertAll(entities.map { toRow(it, backend) }) }
+        backendHistoryDao.upsertAll(entities.map { toRow(it, backend) })
     }
 
     suspend fun clearWatchHistory() {

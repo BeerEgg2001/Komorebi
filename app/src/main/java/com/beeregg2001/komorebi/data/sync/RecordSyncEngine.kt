@@ -239,7 +239,6 @@ class RecordSyncEngine @Inject constructor(
         engineScope.launch { smartSync() }
     }
 
-    /** バックエンド切替前に進行中の録画DB書込みを終了させる。 */
     /**
      * 録画DBへの書込みとbackend切替を直列化する。
      * 待機ジョブもswitchingBackendを検査し、旧backendでの新規開始を禁止する。
