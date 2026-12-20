@@ -123,10 +123,9 @@ fun MainRootScreen(
     val backendType by homeViewModel.backendType.collectAsState()
     LaunchedEffect(backendType) { state.backendType = backendType }
 
-    val baseTabs = state.getVisibleTabs()
     val favoriteBaseballTeams by homeViewModel.favoriteBaseballTeams.collectAsState()
-    val tabs = remember(favoriteBaseballTeams, baseTabs) {
-        if (favoriteBaseballTeams.isNotEmpty() && !baseTabs.contains("プロ野球")) baseTabs + "プロ野球" else baseTabs
+    val tabs = remember(backendType, favoriteBaseballTeams) {
+        visibleHomeTabs(backendType, favoriteBaseballTeams.isNotEmpty())
     }
 
     val safeTabIndex = state.currentTabIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
@@ -707,10 +706,9 @@ fun MainRootScreen(
                                         "ミニプレイヤーに変更しました"
                                     },
                                     // ★ 追加: リモコンの番組表キーから直接開く (項目5 段階3)。
-                                    // 視聴を終了してから番組表タブへ移る。タブの位置は
-                                    // getVisibleTabs() から引く (並びが変わっても追従させるため)。
+                                    // 視聴を終了してから、表示中のタブ順で番組表へ移る。
                                     onOpenGuide = {
-                                        val guideIndex = state.getVisibleTabs().indexOf("番組表")
+                                        val guideIndex = tabs.indexOf("番組表")
                                         if (guideIndex >= 0) {
                                             state.selectedChannel = null
                                             state.isReturningFromPlayer = true

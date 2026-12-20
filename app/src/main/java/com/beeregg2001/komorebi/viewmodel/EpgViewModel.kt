@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.Log
 import androidx.media3.common.util.UnstableApi
+import com.beeregg2001.komorebi.common.LiveChannelCategories
 import com.beeregg2001.komorebi.data.SettingsRepository
 import com.beeregg2001.komorebi.data.model.EpgChannel
 import com.beeregg2001.komorebi.data.model.EpgChannelWrapper
@@ -302,7 +303,7 @@ class EpgViewModel @OptIn(UnstableApi::class)
 
                     viewModelScope.launch {
                         delay(10000)
-                        preloadEpgDataForSearch(listOf("GR", "BS", "CS", "SKY", "BS4K"))
+                        preloadEpgDataForSearch(LiveChannelCategories.epgTypes(settingsRepository.backendType.first()))
                     }
 
                 } else if (isInit && hasInitialFetched) {
