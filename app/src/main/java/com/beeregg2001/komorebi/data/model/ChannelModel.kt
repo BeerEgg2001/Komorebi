@@ -8,7 +8,8 @@ data class ChannelApiResponse(
     @SerializedName("BS") val bs: List<Channel>? = null,
     @SerializedName("CS") val cs: List<Channel>? = null,
     @SerializedName("SKY") val sky: List<Channel>? = null,
-    @SerializedName("BS4K") val bs4k: List<Channel>? = null
+    @SerializedName("BS4K") val bs4k: List<Channel>? = null,
+    @SerializedName("CATV") val catv: List<Channel>? = null
 )
 
 // チャンネル情報

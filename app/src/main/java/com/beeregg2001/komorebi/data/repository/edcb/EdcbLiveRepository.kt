@@ -196,10 +196,7 @@ class EdcbLiveRepository @Inject constructor(
                     "CS" -> cs.add(channel)
                     "SKY" -> sky.add(channel)
                     "BS4K" -> bs4k.add(channel)
-                    // ★ 修正: 以前はelseが無く、CATVや未知のONIDのチャンネルが
-                    // ログも警告も出さずに一覧から消えていた。ChannelApiResponseに
-                    // CATV用のバケットが無いため一覧に出すことはできないが、
-                    // 「消えたことが分かる」よう警告ログだけは残す。
+                    // EDCB 経由で未対応の種別は、除外した局が分かるように記録する。
                     else -> Log.w(
                         TAG,
                         "未対応のチャンネル種別のため一覧から除外: type=$type onid=${svc.onid} sid=${svc.sid} name=${svc.serviceName}"

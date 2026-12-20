@@ -1,14 +1,15 @@
 package com.beeregg2001.komorebi.common
 
-/** ライブ一覧とミニチャンネル一覧に共通する既存カテゴリ。 */
+/** ライブ一覧・ミニチャンネル一覧・番組表で共用する放送種別。 */
 object LiveChannelCategories {
-    val orderedTypes = listOf("GR", "BS", "CS", "BS4K", "SKY")
+    val orderedTypes = listOf("GR", "BS", "CS", "CATV", "SKY", "BS4K")
+    private val typesWithoutCatv = orderedTypes - "CATV"
+
+    fun epgTypes(backend: String): List<String> =
+        if (backend == "KONOMITV") orderedTypes else typesWithoutCatv
 
     fun label(type: String): String = when (type) {
         "GR" -> "地デジ"
-        "BS" -> "BS"
-        "CS" -> "CS"
-        "BS4K" -> "BS4K"
         "SKY" -> "スカパー"
         else -> type
     }

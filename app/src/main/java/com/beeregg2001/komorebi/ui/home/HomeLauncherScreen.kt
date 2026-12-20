@@ -37,6 +37,7 @@ import com.beeregg2001.komorebi.ui.epg.EpgNavigationContainer
 import com.beeregg2001.komorebi.ui.main.visibleHomeTabs
 import com.beeregg2001.komorebi.ui.reserve.ReserveListScreen
 import com.beeregg2001.komorebi.viewmodel.*
+import com.beeregg2001.komorebi.common.LiveChannelCategories
 import com.beeregg2001.komorebi.common.requestFocusWhenReady
 import com.beeregg2001.komorebi.common.safeRequestFocus
 import com.beeregg2001.komorebi.ui.theme.KomorebiTheme
@@ -241,6 +242,15 @@ fun HomeLauncherScreen(
     val focusManager = LocalFocusManager.current
     val returnPlayerFocusRequester = remember { FocusRequester() }
     val displayFlatChannels = remember(groupedChannels) { groupedChannels.values.flatten() }
+
+    // CATV しかない場合や、選択中の CATV が一覧から消えた場合も表示できる種別を選ぶ。
+    LaunchedEffect(groupedChannels.keys) {
+        val selected = epgViewModel.selectedBroadcastingType.value
+        if (selected !in groupedChannels && (selected == "CATV" || "CATV" in groupedChannels)) {
+            LiveChannelCategories.orderedTypes.firstOrNull { it in groupedChannels }
+                ?.let(epgViewModel::updateBroadcastingType)
+        }
+    }
 
     val translatedLastChannels = remember(ui.lastChannels, displayFlatChannels) {
         ui.lastChannels.map { savedChannel ->

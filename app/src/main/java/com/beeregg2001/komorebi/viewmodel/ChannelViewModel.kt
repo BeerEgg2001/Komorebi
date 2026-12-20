@@ -207,7 +207,7 @@ class ChannelViewModel @Inject constructor(
 
             val processed = withContext(Dispatchers.Default) {
                 val rawChannels = listOfNotNull(
-                    response.terrestrial, response.bs, response.cs, response.sky, response.bs4k
+                    response.terrestrial, response.bs, response.cs, response.catv, response.sky, response.bs4k
                 ).flatten()
 
                 val allChannels = rawChannels.map { apiChannel ->

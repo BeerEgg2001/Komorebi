@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.*
 import coil.compose.rememberAsyncImagePainter
+import com.beeregg2001.komorebi.common.LiveChannelCategories
 import com.beeregg2001.komorebi.data.model.EpgProgram
 import com.beeregg2001.komorebi.data.model.ReserveItem
 import com.beeregg2001.komorebi.ui.epg.engine.*
@@ -108,8 +109,9 @@ fun ModernEpgCanvasEngine_Smooth(
     val reserveMap = remember(reserves) { reserves.associateBy { it.program.id } }
 
     val visibleTabs = remember(availableTypes) {
-        val all = listOf("地デジ" to "GR", "BS" to "BS", "CS" to "CS", "BS4K" to "BS4K", "SKY" to "SKY")
-        if (availableTypes.isEmpty()) all else all.filter { it.second in availableTypes }
+        LiveChannelCategories.orderedTypes.filter { type ->
+            if (availableTypes.isEmpty()) type != "CATV" else type in availableTypes
+        }.map { type -> (if (type == "GR") "地デジ" else type) to type }
     }
     val subTabFocusRequesters =
         remember(visibleTabs.size) { List(visibleTabs.size) { FocusRequester() } }
