@@ -323,14 +323,6 @@ class EpgViewModel @OptIn(UnstableApi::class)
         }
     }
 
-    fun preloadEpgDataForSearch(availableTypes: List<String>) {
-        preloadJob?.cancel()
-        preloadJob = viewModelScope.launch {
-            val backend = settingsRepository.backendType.first()
-            preloadEpgDataForSearchNow(availableTypes.filter { it in LiveChannelCategories.epgTypes(backend) })
-        }
-    }
-
     private fun loadInitialData() {
         viewModelScope.launch {
             combine(
