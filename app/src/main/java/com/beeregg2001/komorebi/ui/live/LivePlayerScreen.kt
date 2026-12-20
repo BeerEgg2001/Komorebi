@@ -688,7 +688,18 @@ fun LivePlayerScreen(
                     onPiPRequested = onPiPRequested,
                     onBackPressed = onBackPressed,
                     onOpenGuide = onOpenGuide,
-                    onToggleCaptions = toggleSubtitle
+                    onToggleCaptions = toggleSubtitle,
+                    // 割り当てのないキーを記録し、設定画面で確認できるようにする
+                    onUnassignedKey = { code ->
+                        scope.launch {
+                            runCatching {
+                                EntryPointAccessors.fromApplication(
+                                    keyBindingContext.applicationContext,
+                                    KeyBindingEntryPoint::class.java
+                                ).keyBindingRepository().recordUnassignedKey(code)
+                            }
+                        }
+                    }
                 )
             }
     ) {
