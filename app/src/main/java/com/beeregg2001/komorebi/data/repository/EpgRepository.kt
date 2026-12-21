@@ -18,13 +18,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
 import java.text.Normalizer
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import javax.inject.Inject
@@ -48,20 +51,60 @@ data class EpgSearchResultItem(
 @Singleton
 class EpgRepository @Inject constructor(
     @ApplicationContext private val context: Context, // ★ 追加: キャッシュディレクトリを使用するためContextを注入
-    private val epgProvider: EpgProvider,
+    private val epgProvider: DtvProviderProxy,
     private val epgCacheDao: EpgCacheDao,
-    private val gson: Gson
+    private val gson: Gson,
+    private val settingsRepository: com.beeregg2001.komorebi.data.SettingsRepository
 ) {
     private val memoryCache = ConcurrentHashMap<String, List<EpgChannelWrapper>>()
+    private val cacheRequestCounter = AtomicLong()
+    // 先読み・ホーム・番組表でキャッシュは共用するが、表示の世代は画面ごとに管理する。
+    private val latestDisplayRequest = ConcurrentHashMap<String, Long>()
+    private val latestCacheRequest = ConcurrentHashMap<String, Long>()
+    private val cacheWriteLocks = ConcurrentHashMap<String, Mutex>()
+
+    private fun beginCacheRequest(key: String): Long = cacheRequestCounter.incrementAndGet().also { id ->
+        latestCacheRequest.merge(key, id) { old, newer -> maxOf(old, newer) }
+    }
+
+    private suspend fun publishCacheIfCurrent(
+        key: String, backend: String, requestId: Long,
+        channels: List<EpgChannelWrapper>, persist: Boolean
+    ): Boolean {
+        val lock = cacheWriteLocks.getOrPut(key) { Mutex() }
+        lock.lock()
+        try {
+            if (latestCacheRequest[key] != requestId ||
+                settingsRepository.backendType.first() != backend) return false
+            memoryCache[key] = channels
+            if (persist) saveToFileCache(key, channels)
+            return true
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private suspend fun saveCacheIfCurrent(
+        key: String, backend: String, requestId: Long, channels: List<EpgChannelWrapper>
+    ) {
+        val lock = cacheWriteLocks.getOrPut(key) { Mutex() }
+        lock.lock()
+        try {
+            if (latestCacheRequest[key] == requestId &&
+                settingsRepository.backendType.first() == backend) saveToFileCache(key, channels)
+        } finally {
+            lock.unlock()
+        }
+    }
 
     // ==========================================
     // ★ 高速ファイルキャッシュ処理
     // ==========================================
 
     @OptIn(UnstableApi::class)
-    private suspend fun saveToFileCache(channelType: String, channels: List<EpgChannelWrapper>) = withContext(Dispatchers.IO) {
+    private suspend fun saveToFileCache(cacheKey: String, channels: List<EpgChannelWrapper>) = withContext(Dispatchers.IO) {
         try {
-            val cacheFile = java.io.File(context.cacheDir, "epg_cache_${channelType}.json.gz")
+            val cacheFile = java.io.File(context.cacheDir, "epg_cache_${cacheKey}.json.gz")
             // 直接GZIP圧縮しながらファイルへ書き込む（Base64のオーバーヘッドを削減）
             java.io.FileOutputStream(cacheFile).use { fos ->
                 GZIPOutputStream(fos).use { gzip ->
@@ -73,30 +116,30 @@ class EpgRepository @Inject constructor(
             // DBにはメタデータと「FILE_BASED」という文字列だけを保存して2MB制限を回避
             epgCacheDao.insertOrUpdate(
                 EpgCacheEntity(
-                    channelType = channelType,
+                    channelType = cacheKey,
                     dataJson = "FILE_BASED",
                     updatedAt = System.currentTimeMillis()
                 )
             )
         } catch (e: Exception) {
-            Log.e("EPG", "File Cache Save Error for $channelType", e)
+            Log.e("EPG", "File Cache Save Error for $cacheKey", e)
         }
     }
 
     @OptIn(UnstableApi::class)
-    private suspend fun readFromFileCache(channelType: String): List<EpgChannelWrapper>? = withContext(Dispatchers.IO) {
+    private suspend fun readFromFileCache(cacheKey: String): List<EpgChannelWrapper>? = withContext(Dispatchers.IO) {
         try {
             val entity = try {
-                epgCacheDao.getCache(channelType)
+                epgCacheDao.getCache(cacheKey)
             } catch (e: android.database.sqlite.SQLiteException) {
                 // 古い巨大なBLOBがDBに残っていてクラッシュした場合、握りつぶして新規取得させる
-                Log.w("EPG", "Huge legacy DB blob found for $channelType. Ignoring to force refresh.", e)
+                Log.w("EPG", "Huge legacy DB blob found for $cacheKey. Ignoring to force refresh.", e)
                 return@withContext null
             }
 
             if (entity == null) return@withContext null
 
-            val cacheFile = java.io.File(context.cacheDir, "epg_cache_${channelType}.json.gz")
+            val cacheFile = java.io.File(context.cacheDir, "epg_cache_${cacheKey}.json.gz")
             if (!cacheFile.exists()) return@withContext null
 
             // ファイルから解凍しながら直接文字列として読み込む
@@ -108,7 +151,7 @@ class EpgRepository @Inject constructor(
             return@withContext gson.fromJson(jsonString, listType)
 
         } catch (e: Exception) {
-            Log.e("EPG", "File Cache Read Error for $channelType", e)
+            Log.e("EPG", "File Cache Read Error for $cacheKey", e)
             return@withContext null
         }
     }
@@ -121,7 +164,7 @@ class EpgRepository @Inject constructor(
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    fun searchFuturePrograms(
+    suspend fun searchFuturePrograms(
         query: String = "",
         genre: String? = null,
         dateStr: String? = null,
@@ -149,7 +192,11 @@ class EpgRepository @Inject constructor(
             null
         }
 
-        memoryCache.values.flatten().forEach { wrapper ->
+        val selectedBackend = settingsRepository.backendType.first()
+        memoryCache.entries.asSequence()
+            .filter { (key, _) -> key.startsWith(selectedBackend + "_") }
+            .flatMap { (_, channels) -> channels.asSequence() }
+            .forEach { wrapper ->
             if (!channelName.isNullOrBlank() && !wrapper.channel.name.contains(
                     channelName,
                     ignoreCase = true
@@ -227,10 +274,6 @@ class EpgRepository @Inject constructor(
         }
     }
 
-    fun hasCacheForType(channelType: String): Boolean {
-        return memoryCache.containsKey(channelType)
-    }
-
     @OptIn(UnstableApi::class)
     @RequiresApi(Build.VERSION_CODES.O)
     suspend fun fetchAndCacheEpgDataSilently(
@@ -238,14 +281,17 @@ class EpgRepository @Inject constructor(
         endTime: OffsetDateTime,
         channelType: String
     ) {
-        if (hasCacheForType(channelType)) return
+        val requestBackend = settingsRepository.backendType.first()
+        val cacheKey = requestBackend + "_" + channelType
+        if (memoryCache.containsKey(cacheKey)) return
+        val requestId = beginCacheRequest(cacheKey)
 
         var isFreshCacheAvailable = false
 
         // ★修正: DBではなくファイルから読み込む
-        val cachedData = readFromFileCache(channelType)
+        val cachedData = readFromFileCache(cacheKey)
         if (cachedData != null) {
-            memoryCache[channelType] = cachedData
+            if (!publishCacheIfCurrent(cacheKey, requestBackend, requestId, cachedData, false)) return
 
             val oneDayLater = System.currentTimeMillis() + (24 * 60 * 60 * 1000)
             val isFresh = cachedData.flatMap { it.programs }.any {
@@ -268,15 +314,13 @@ class EpgRepository @Inject constructor(
             val startStr = startTime.format(formatter)
             val endStr = endTime.format(formatter)
 
-            val channels = epgProvider.getEpgPrograms(
+            val channels = epgProvider.getEpgProgramsForBackend(
+                backend = requestBackend,
                 startTime = startStr,
                 endTime = endStr,
                 channelType = channelType
             )
-            memoryCache[channelType] = channels
-
-            // ★修正: ファイルへ保存する
-            saveToFileCache(channelType, channels)
+            publishCacheIfCurrent(cacheKey, requestBackend, requestId, channels, true)
 
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -290,16 +334,50 @@ class EpgRepository @Inject constructor(
         startTime: OffsetDateTime,
         endTime: OffsetDateTime,
         channelType: String
+    ): Flow<Result<List<EpgChannelWrapper>>> =
+        epgDataStream(startTime, endTime, channelType, "guide")
+
+    @OptIn(UnstableApi::class)
+    @RequiresApi(Build.VERSION_CODES.O)
+    fun getHomeEpgDataStream(
+        startTime: OffsetDateTime,
+        endTime: OffsetDateTime,
+        channelType: String
+    ): Flow<Result<List<EpgChannelWrapper>>> =
+        epgDataStream(startTime, endTime, channelType, "home")
+
+    @OptIn(UnstableApi::class)
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun epgDataStream(
+        startTime: OffsetDateTime,
+        endTime: OffsetDateTime,
+        channelType: String,
+        screen: String
     ): Flow<Result<List<EpgChannelWrapper>>> = flow {
+        val requestBackend = settingsRepository.backendType.first()
+        val cacheKey = requestBackend + "_" + channelType
+        val requestId = beginCacheRequest(cacheKey)
+        val displayKey = "${screen}_$cacheKey"
+        latestDisplayRequest.merge(displayKey, requestId, ::maxOf)
+        suspend fun currentDisplay() = latestDisplayRequest[displayKey] == requestId &&
+            settingsRepository.backendType.first() == requestBackend
 
-        memoryCache[channelType]?.let { emit(Result.success(it)) }
+        if (settingsRepository.backendType.first() != requestBackend) return@flow
 
-        if (memoryCache[channelType] == null) {
+        var emittedSuccess = false
+        memoryCache[cacheKey]?.let {
+            emit(Result.success(it))
+            emittedSuccess = true
+        }
+
+        if (memoryCache[cacheKey] == null) {
             // ★修正: DBではなくファイルから読み込む
-            val cachedData = readFromFileCache(channelType)
+            val cachedData = readFromFileCache(cacheKey)
             if (cachedData != null) {
-                memoryCache[channelType] = cachedData
+                publishCacheIfCurrent(cacheKey, requestBackend, requestId, cachedData, false)
+                if (!currentDisplay()) return@flow
                 emit(Result.success(cachedData))
+                emittedSuccess = true
             }
         }
 
@@ -308,23 +386,24 @@ class EpgRepository @Inject constructor(
             val startStr = startTime.format(formatter)
             val endStr = endTime.format(formatter)
 
-            val channels = epgProvider.getEpgPrograms(
+            val channels = epgProvider.getEpgProgramsForBackend(
+                backend = requestBackend,
                 startTime = startStr,
                 endTime = endStr,
                 channelType = channelType
             )
 
-            memoryCache[channelType] = channels
+            publishCacheIfCurrent(cacheKey, requestBackend, requestId, channels, false)
+            if (!currentDisplay()) return@flow
             emit(Result.success(channels))
 
             CoroutineScope(Dispatchers.IO).launch {
-                // ★修正: ファイルへ保存する
-                saveToFileCache(channelType, channels)
+                saveCacheIfCurrent(cacheKey, requestBackend, requestId, channels)
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.e("EPG", "Fetch Error: $startTime to $endTime", e)
-            if (memoryCache[channelType] == null) emit(Result.failure(e))
+            if (!emittedSuccess && currentDisplay()) emit(Result.failure(e))
         }
     }
 
