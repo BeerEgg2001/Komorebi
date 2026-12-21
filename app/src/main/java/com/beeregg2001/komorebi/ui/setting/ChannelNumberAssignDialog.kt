@@ -37,14 +37,16 @@ import com.beeregg2001.komorebi.ui.theme.KomorebiTheme
 /**
  * 数字キー [number] に割り当てる放送局を選ぶダイアログ。
  *
- * 一覧は**その番号のリモコン番号を持つ放送局**に絞る。全チャンネルを出すと
- * 数十件になり選びにくく、「4 のキーに 6 の局を割り当てる」という使い方も
- * テレビの「チャンネル設定」には無いため。
+ * 一覧は**その放送波のすべての放送局**を出す。テレビの「チャンネル設定」も
+ * 放送波の中であれば任意の局を任意の番号へ割り当てられるため、
+ * 同じリモコン番号の局だけに絞ると、できることが本物より狭くなる。
  */
 @Composable
 fun ChannelNumberAssignDialog(
     number: Int,
     candidates: List<Channel>,
+    /** 一覧に放送波を併記するか。放送波を問わず1組だけ持つ設定のときに使う。 */
+    showChannelType: Boolean = false,
     assignedChannelId: String?,
     onAssign: (Channel) -> Unit,
     onClearAssignment: () -> Unit,
@@ -107,8 +109,13 @@ fun ChannelNumberAssignDialog(
                     }
 
                     items(candidates, key = { it.displayChannelId }) { channel ->
+                        val label = if (showChannelType) {
+                            "[${describeChannelType(channel.type)}] ${channel.channelNumber} ${channel.name}"
+                        } else {
+                            "${channel.channelNumber} ${channel.name}"
+                        }
                         SettingItem(
-                            "${channel.channelNumber} ${channel.name}",
+                            label,
                             if (channel.displayChannelId == assignedChannelId) "選択中" else "",
                             Icons.Default.Tv,
                             modifier = Modifier

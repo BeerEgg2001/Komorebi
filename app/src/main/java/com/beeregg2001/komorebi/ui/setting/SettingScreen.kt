@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.*
 import com.beeregg2001.komorebi.ui.main.visibleHomeTabs
+import com.beeregg2001.komorebi.common.requestFocusWhenReady
 import com.beeregg2001.komorebi.common.safeRequestFocus
 import com.beeregg2001.komorebi.common.AppStrings
 import com.beeregg2001.komorebi.data.SettingsRepository
@@ -53,6 +54,8 @@ import kotlinx.coroutines.withContext
 import com.beeregg2001.komorebi.common.restartApp
 import dagger.hilt.android.EntryPointAccessors
 import com.beeregg2001.komorebi.di.KeyBindingEntryPoint
+import com.beeregg2001.komorebi.data.keybinding.ChannelAssignMode
+import com.beeregg2001.komorebi.data.keybinding.SHARED_ASSIGN_SCOPE
 import com.beeregg2001.komorebi.data.keybinding.KeyAction
 
 @RequiresApi(Build.VERSION_CODES.O)
@@ -113,6 +116,8 @@ fun SettingsScreen(
         .collectAsState(initial = null)
     val channelAssignments by keyBindingRepository.channelNumberAssignments
         .collectAsState(initial = emptyMap())
+    val channelAssignMode by keyBindingRepository.channelNumberAssignMode
+        .collectAsState(initial = ChannelAssignMode.DEFAULT)
     val repository = remember { SettingsRepository(context) }
     val colors = KomorebiTheme.colors
     val currentTime = remember { LocalTime.now() }
@@ -135,6 +140,26 @@ fun SettingsScreen(
     val liveAvailableQualities by viewModel.liveAvailableQualities.collectAsState()
     val groupedChannels by channelViewModel.groupedChannels.collectAsState()
     val flatChannels = remember(groupedChannels) { groupedChannels.values.flatten() }
+
+    // ★ 追加: 数字キーの割り当てをどの組に対して行うか (項目5 段階7)。
+    // 放送波ごとに持つ設定のときは、設定画面でも編集する放送波を選ぶ必要がある。
+    // ライブ視聴中なら「いま見ている放送波」で決まるが、設定画面には見ている局が無いため。
+    val availableChannelTypes = remember(groupedChannels) { groupedChannels.keys.toList() }
+    val editingAssignType = uiState.channelAssignType
+        ?.takeIf { it in availableChannelTypes }
+        ?: availableChannelTypes.firstOrNull()
+    // 別のカテゴリへ移ったら入口のメニューへ戻す。
+    // 下位ページを開いたまま離れると、戻ってきたときにどこにいるか分からなくなる。
+    LaunchedEffect(uiState.selectedCategoryIndex) {
+        if (uiState.selectedCategoryIndex != settingsCategoryIndexOf(AppStrings.SETTINGS_CATEGORY_KEY_BINDING)) {
+            uiState.keyBindingPage = null
+        }
+    }
+
+    val assignScope = when (channelAssignMode) {
+        ChannelAssignMode.SHARED -> SHARED_ASSIGN_SCOPE
+        ChannelAssignMode.PER_TYPE -> editingAssignType ?: SHARED_ASSIGN_SCOPE
+    }
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(toastMessage) {
@@ -328,6 +353,19 @@ fun SettingsScreen(
                             // 既にフォーカスを持っていた要素がそのまま残るなど取りこぼしはありうる
                             // ため、この読み替えは最終防衛線として残す。
                             closeDialog()
+                        } else if (uiState.keyBindingPage != null && !uiState.isSidebarFocused) {
+                            // ★ 追加: リモコンキーの下位ページにいるなら、
+                            // 設定画面ごと閉じずに入口のメニューへ戻す (項目5 段階7)。
+                            // 入った項目へフォーカスを戻すのは、ダイアログを閉じたときと同じ手順。
+                            uiState.keyBindingPage = null
+                            // isRestoringFocus はサイドバーがフォーカスを奪い返すのを止める。
+                            // 戻した先が確定する前にサイドバーへ行くと、入った項目へ帰れない。
+                            uiState.isRestoringFocus = true
+                            scope.launch {
+                                uiState.restoreFocusRequester
+                                    ?.requestFocusWhenReady("KeyBindingPage_Back")
+                                uiState.isRestoringFocus = false
+                            }
                         } else if (!uiState.isSidebarFocused) {
                             categoryFocusRequesters.getOrNull(uiState.selectedCategoryIndex)
                                 ?.safeRequestFocus("Back_To_Sidebar")
@@ -1255,7 +1293,16 @@ fun SettingsScreen(
                                     confirmButtonText = AppStrings.KEY_BINDING_RESET_ALL_BUTTON
                                 ) { scope.launch { keyBindingRepository.resetAll() } }
                             },
-                            channelAssignments = channelAssignments,
+                            page = uiState.keyBindingPage,
+                            onOpenPage = { uiState.keyBindingPage = it },
+                            assignMode = channelAssignMode,
+                            onAssignModeChange = {
+                                scope.launch { keyBindingRepository.setChannelNumberAssignMode(it) }
+                            },
+                            assignType = editingAssignType,
+                            availableTypes = availableChannelTypes,
+                            onAssignTypeChange = { uiState.channelAssignType = it },
+                            channelAssignments = channelAssignments[assignScope].orEmpty(),
                             onOpenChannelNumber = { uiState.assigningChannelNumber = it },
                             onResetAllChannelNumbers = {
                                 uiState.activeDialog = SettingDialogState.ConfirmClear(
@@ -1411,13 +1458,24 @@ fun SettingsScreen(
             }
             ChannelNumberAssignDialog(
                 number = number,
-                // その番号のリモコン番号を持つ局に絞る
-                candidates = flatChannels.filter { it.remocon_Id == number },
-                assignedChannelId = channelAssignments[number],
+                // ★ 変更: その番号のリモコン番号を持つ局だけでなく、
+                // **その放送波のすべての局**から選べるようにした (項目5 段階7)。
+                // テレビの「チャンネル設定」も放送波の中なら任意の局を任意の番号へ
+                // 割り当てられるため。1組だけ持つ設定のときは放送波も問わない。
+                candidates = when (channelAssignMode) {
+                    ChannelAssignMode.SHARED -> flatChannels
+                    ChannelAssignMode.PER_TYPE ->
+                        editingAssignType?.let { groupedChannels[it].orEmpty() } ?: flatChannels
+                },
+                // 1組だけ持つ設定では放送波が混ざるので、どの放送波の局か分かるようにする
+                showChannelType = channelAssignMode == ChannelAssignMode.SHARED,
+                assignedChannelId = channelAssignments[assignScope]?.get(number),
                 onAssign = { channel ->
                     closeChannelDialog()
                     scope.launch {
-                        keyBindingRepository.assignChannelNumber(number, channel.displayChannelId)
+                        keyBindingRepository.assignChannelNumber(
+                            assignScope, number, channel.displayChannelId
+                        )
                         toastMessage = String.format(
                             AppStrings.CH_ASSIGN_DONE_TOAST, number, channel.name
                         )
@@ -1426,7 +1484,7 @@ fun SettingsScreen(
                 onClearAssignment = {
                     closeChannelDialog()
                     scope.launch {
-                        keyBindingRepository.clearChannelNumber(number)
+                        keyBindingRepository.clearChannelNumber(assignScope, number)
                         toastMessage = String.format(AppStrings.CH_ASSIGN_CLEARED_TOAST, number)
                     }
                 },

@@ -36,8 +36,10 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import com.beeregg2001.komorebi.common.AppStrings
+import com.beeregg2001.komorebi.common.requestFocusWhenReady
 import com.beeregg2001.komorebi.common.safeRequestFocus
 import com.beeregg2001.komorebi.data.keybinding.ActionScope
+import com.beeregg2001.komorebi.data.keybinding.ChannelAssignMode
 import com.beeregg2001.komorebi.data.keybinding.KeyAction
 import com.beeregg2001.komorebi.ui.theme.KomorebiTheme
 import androidx.compose.runtime.setValue
@@ -66,13 +68,41 @@ fun describeKeyCodes(codes: Set<Int>): String =
     if (codes.isEmpty()) AppStrings.KEY_BINDING_UNASSIGNED
     else codes.sorted().joinToString(" / ") { describeKeyCode(it) }
 
+/**
+ * リモコンキー設定の下位ページ。
+ *
+ * **1つの画面にすべて出すとスクロールが長くなりすぎる**ため、入口のメニューから
+ * 目的の節へ入る形にしている。右ペインの中身を差し替える方式で、別画面は作らない。
+ */
+enum class KeyBindingPage { ACTIONS, NUMBERS, DIAGNOSTIC }
+
+/** 放送波の表示名。[Channel.type] の値をそのまま出すと分かりにくいため。 */
+fun describeChannelType(type: String): String = when (type) {
+    "GR" -> "地デジ"
+    "BS" -> "BS"
+    "CS" -> "CS"
+    "SKY" -> "スカパー！"
+    "STARDIGIO" -> "StarDigio"
+    else -> type
+}
+
 @Composable
 fun KeyBindingSettingsContent(
+    // ★ 追加: 表示中の下位ページ。null なら入口のメニュー (項目5 段階7)
+    page: KeyBindingPage?,
+    onOpenPage: (KeyBindingPage) -> Unit,
     bindings: Map<KeyAction, Set<Int>>,
     lastUnassignedKeyCode: Int?,
     onAssign: (KeyAction) -> Unit,
     onResetAll: () -> Unit,
     // ★ 追加: 数字キーの割り当て (項目5 段階6)
+    assignMode: ChannelAssignMode,
+    onAssignModeChange: (ChannelAssignMode) -> Unit,
+    // 編集中の放送波。SHARED のときは使わない。
+    assignType: String?,
+    availableTypes: List<String>,
+    onAssignTypeChange: (String) -> Unit,
+    // いま編集している組の割り当て (リモコン番号 → チャンネル表示ID)
     channelAssignments: Map<Int, String>,
     onOpenChannelNumber: (Int) -> Unit,
     onResetAllChannelNumbers: () -> Unit,
@@ -86,134 +116,269 @@ fun KeyBindingSettingsContent(
     sidebarR: FocusRequester,
     onClick: (FocusRequester) -> Unit
 ) {
-    val liveActions = remember { KeyAction.forScope(ActionScope.LIVE) }
-    val videoActions = remember { KeyAction.forScope(ActionScope.VIDEO) }
-    // 項目の数はアクションの数で決まるので、ここで確保する
-    // 先頭だけは呼び出し元から受け取る (サイドバーの移動先になっているため)。
-    // アクション + 数字キー 12 個 + 各セクションの「すべて既定に戻す」2つ を通しで持ち、
-    // 上下の繋がりが途切れないようにする。
-    // ★ 修正: 以前は数字キーの分を確保しておらず、FocusRequester も付けていなかったため、
-    // 字幕の切り替えから下キーを押すと数字キーを飛ばして「すべて既定に戻す」へ飛んでいた。
-    val itemCount = liveActions.size + videoActions.size + NUMBER_KEY_COUNT + 2
-    val itemRs = remember(liveActions.size, videoActions.size, firstItemR) {
-        listOf(firstItemR) + List(itemCount - 1) { FocusRequester() }
+    // ★ 下位ページへ入ったら先頭の項目へフォーカスを移す。
+    // ページを切り替えると前の画面の項目が消えるため、何もしないと
+    // フォーカスの行き先が無くなり操作できなくなる。
+    // メニューへ戻るときは戻るキーの処理が元の項目へ復帰させるので、ここでは何もしない。
+    LaunchedEffect(page) {
+        // 固定時間の delay ではなくフレーム単位で待つ (docs/design/focus_management.md 方針A)。
+        // 組み上がっていれば待ち時間ゼロで当たり、間に合わなければ次フレームで再試行する。
+        if (page != null) firstItemR.requestFocusWhenReady("KeyBindingPage_Enter")
     }
-    // 数字キーが始まる位置
-    val numberKeyStart = liveActions.size + videoActions.size
 
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         Text(
-            AppStrings.SETTINGS_CATEGORY_KEY_BINDING,
+            when (page) {
+                null -> AppStrings.SETTINGS_CATEGORY_KEY_BINDING
+                KeyBindingPage.ACTIONS -> AppStrings.KEY_BINDING_PAGE_ACTIONS
+                KeyBindingPage.NUMBERS -> AppStrings.CH_ASSIGN_SECTION
+                KeyBindingPage.DIAGNOSTIC -> AppStrings.KEY_BINDING_SECTION_DIAGNOSTIC
+            },
             style = MaterialTheme.typography.headlineSmall,
             color = KomorebiTheme.colors.textPrimary,
             fontWeight = FontWeight.Bold
         )
 
-        SettingsSection(AppStrings.KEY_BINDING_SECTION_LIVE) {
-            liveActions.forEachIndexed { index, action ->
-                KeyBindingItem(
-                    action = action,
-                    codes = bindings[action] ?: action.defaultKeyCodes,
-                    requester = itemRs[index],
-                    up = itemRs.getOrNull(index - 1),
-                    down = itemRs.getOrNull(index + 1),
-                    sidebarR = sidebarR,
-                    onClick = { onClick(itemRs[index]); onAssign(action) }
+        when (page) {
+            null -> KeyBindingMenu(onOpenPage, firstItemR, sidebarR, onClick)
+            KeyBindingPage.ACTIONS ->
+                KeyBindingActionsPage(bindings, onAssign, onResetAll, firstItemR, sidebarR, onClick)
+            KeyBindingPage.NUMBERS -> ChannelNumberPage(
+                assignMode, onAssignModeChange, assignType, availableTypes, onAssignTypeChange,
+                channelAssignments, onOpenChannelNumber, onResetAllChannelNumbers,
+                channelNameOf, firstItemR, sidebarR, onClick
+            )
+            KeyBindingPage.DIAGNOSTIC ->
+                KeyBindingDiagnosticPage(lastUnassignedKeyCode, firstItemR, sidebarR, onClick)
+        }
+    }
+}
+
+/**
+ * 項目を縦に並べ、上下の繋がりを通しで張る。
+ *
+ * **先頭だけは呼び出し元から受け取った FocusRequester を使う。**
+ * サイドバーの右移動先がそこを指しているため、別のものを使うと右キーで入れなくなる。
+ */
+@Composable
+private fun rememberPaneRequesters(count: Int, firstItemR: FocusRequester): List<FocusRequester> =
+    remember(count, firstItemR) { listOf(firstItemR) + List((count - 1).coerceAtLeast(0)) { FocusRequester() } }
+
+/** 項目1つぶんの focusProperties。末尾では下を止める (指定しないとサイドバーへ飛ぶ)。 */
+private fun Modifier.paneItem(
+    rs: List<FocusRequester>,
+    index: Int,
+    sidebarR: FocusRequester
+): Modifier = this
+    .focusRequester(rs[index])
+    .focusProperties {
+        left = sidebarR
+        up = rs.getOrNull(index - 1) ?: FocusRequester.Cancel
+        down = rs.getOrNull(index + 1) ?: FocusRequester.Cancel
+    }
+
+/** 入口のメニュー。ここから各節へ入る。 */
+@Composable
+private fun KeyBindingMenu(
+    onOpenPage: (KeyBindingPage) -> Unit,
+    firstItemR: FocusRequester,
+    sidebarR: FocusRequester,
+    onClick: (FocusRequester) -> Unit
+) {
+    val entries = listOf(
+        Triple(KeyBindingPage.ACTIONS, AppStrings.KEY_BINDING_PAGE_ACTIONS, Icons.Default.Keyboard),
+        Triple(KeyBindingPage.NUMBERS, AppStrings.CH_ASSIGN_SECTION, Icons.Default.Tv),
+        Triple(KeyBindingPage.DIAGNOSTIC, AppStrings.KEY_BINDING_SECTION_DIAGNOSTIC, Icons.Default.HelpOutline)
+    )
+    val rs = rememberPaneRequesters(entries.size, firstItemR)
+    val descriptions = listOf(
+        AppStrings.KEY_BINDING_PAGE_ACTIONS_DESC,
+        AppStrings.KEY_BINDING_PAGE_NUMBERS_DESC,
+        AppStrings.KEY_BINDING_PAGE_DIAGNOSTIC_DESC
+    )
+
+    SettingsSection("") {
+        entries.forEachIndexed { index, (target, title, icon) ->
+            SettingItem(
+                title,
+                descriptions[index],
+                icon,
+                modifier = Modifier.paneItem(rs, index, sidebarR),
+                onClick = { onClick(rs[index]); onOpenPage(target) }
+            )
+        }
+    }
+}
+
+/** キーの割り当てを変更する節。 */
+@Composable
+private fun KeyBindingActionsPage(
+    bindings: Map<KeyAction, Set<Int>>,
+    onAssign: (KeyAction) -> Unit,
+    onResetAll: () -> Unit,
+    firstItemR: FocusRequester,
+    sidebarR: FocusRequester,
+    onClick: (FocusRequester) -> Unit
+) {
+    val liveActions = remember { KeyAction.forScope(ActionScope.LIVE) }
+    val videoActions = remember { KeyAction.forScope(ActionScope.VIDEO) }
+    val rs = rememberPaneRequesters(liveActions.size + videoActions.size + 1, firstItemR)
+
+    SettingsSection(AppStrings.KEY_BINDING_SECTION_LIVE) {
+        liveActions.forEachIndexed { index, action ->
+            KeyBindingItem(
+                action = action,
+                codes = bindings[action] ?: action.defaultKeyCodes,
+                requester = rs[index],
+                up = rs.getOrNull(index - 1),
+                down = rs.getOrNull(index + 1),
+                sidebarR = sidebarR,
+                onClick = { onClick(rs[index]); onAssign(action) }
+            )
+        }
+    }
+
+    SettingsSection(AppStrings.KEY_BINDING_SECTION_VIDEO) {
+        videoActions.forEachIndexed { i, action ->
+            val index = liveActions.size + i
+            KeyBindingItem(
+                action = action,
+                codes = bindings[action] ?: action.defaultKeyCodes,
+                requester = rs[index],
+                up = rs.getOrNull(index - 1),
+                down = rs.getOrNull(index + 1),
+                sidebarR = sidebarR,
+                onClick = { onClick(rs[index]); onAssign(action) }
+            )
+        }
+    }
+
+    SettingsSection("") {
+        val index = rs.lastIndex
+        SettingItem(
+            AppStrings.KEY_BINDING_RESET_ALL,
+            "",
+            Icons.Default.RestartAlt,
+            modifier = Modifier.paneItem(rs, index, sidebarR),
+            onClick = { onClick(rs[index]); onResetAll() }
+        )
+    }
+}
+
+/**
+ * 数字キーの割り当てを変更する節。テレビの「チャンネル設定」に相当する。
+ *
+ * 放送波ごとに持つ設定のときは、どの放送波を編集するかもここで選ぶ。
+ */
+@Composable
+private fun ChannelNumberPage(
+    assignMode: ChannelAssignMode,
+    onAssignModeChange: (ChannelAssignMode) -> Unit,
+    assignType: String?,
+    availableTypes: List<String>,
+    onAssignTypeChange: (String) -> Unit,
+    channelAssignments: Map<Int, String>,
+    onOpenChannelNumber: (Int) -> Unit,
+    onResetAllChannelNumbers: () -> Unit,
+    channelNameOf: (String) -> String,
+    firstItemR: FocusRequester,
+    sidebarR: FocusRequester,
+    onClick: (FocusRequester) -> Unit
+) {
+    val perType = assignMode == ChannelAssignMode.PER_TYPE
+    // 「割り当て方」 + (放送波) + 数字キー12個 + 「すべて既定に戻す」
+    val typeRow = if (perType) 1 else 0
+    val rs = rememberPaneRequesters(1 + typeRow + NUMBER_KEY_COUNT + 1, firstItemR)
+
+    SettingsSection("") {
+        SettingItem(
+            AppStrings.CH_ASSIGN_MODE,
+            when (assignMode) {
+                ChannelAssignMode.PER_TYPE -> AppStrings.CH_ASSIGN_MODE_PER_TYPE
+                ChannelAssignMode.SHARED -> AppStrings.CH_ASSIGN_MODE_SHARED
+            },
+            Icons.Default.Tune,
+            modifier = Modifier.paneItem(rs, 0, sidebarR),
+            onClick = {
+                onClick(rs[0])
+                // 2択なので押すたびに入れ替える
+                onAssignModeChange(
+                    if (perType) ChannelAssignMode.SHARED else ChannelAssignMode.PER_TYPE
                 )
             }
-        }
+        )
 
-        SettingsSection(AppStrings.KEY_BINDING_SECTION_VIDEO) {
-            videoActions.forEachIndexed { i, action ->
-                val index = liveActions.size + i
-                KeyBindingItem(
-                    action = action,
-                    codes = bindings[action] ?: action.defaultKeyCodes,
-                    requester = itemRs[index],
-                    up = itemRs.getOrNull(index - 1),
-                    down = itemRs.getOrNull(index + 1),
-                    sidebarR = sidebarR,
-                    onClick = { onClick(itemRs[index]); onAssign(action) }
-                )
-            }
-        }
-
-        // ★ 追加: 数字キーの割り当て (項目5 段階6)。
-        // テレビの「チャンネル設定」に相当し、同じリモコン番号に複数の局がある地域で
-        // よく見る局を先頭に指定できる。
-        SettingsSection(AppStrings.CH_ASSIGN_SECTION) {
-            Text(
-                AppStrings.CH_ASSIGN_DESCRIPTION,
-                style = MaterialTheme.typography.bodySmall,
-                color = KomorebiTheme.colors.textSecondary,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-
-            // 1〜12 を並べる。番号ごとに割り当て先を表示する。
-            (1..NUMBER_KEY_COUNT).forEach { number ->
-                val index = numberKeyStart + number - 1
-                val assignedName = channelAssignments[number]
-                SettingItem(
-                    "数字キー $number",
-                    assignedName?.let { channelNameOf(it) } ?: AppStrings.CH_ASSIGN_DEFAULT,
-                    Icons.Default.Tv,
-                    modifier = Modifier
-                        .focusRequester(itemRs[index])
-                        .focusProperties {
-                            left = sidebarR
-                            itemRs.getOrNull(index - 1)?.let { up = it }
-                            itemRs.getOrNull(index + 1)?.let { down = it }
-                        },
-                    onClick = { onClick(itemRs[index]); onOpenChannelNumber(number) }
-                )
-            }
-
-            val chResetIndex = numberKeyStart + NUMBER_KEY_COUNT
+        if (perType) {
             SettingItem(
-                AppStrings.CH_ASSIGN_RESET_ALL,
-                "",
-                Icons.Default.RestartAlt,
-                modifier = Modifier
-                    .focusRequester(itemRs[chResetIndex])
-                    .focusProperties {
-                        left = sidebarR
-                        up = itemRs[chResetIndex - 1]
-                        itemRs.getOrNull(chResetIndex + 1)?.let { down = it }
-                    },
-                onClick = { onClick(itemRs[chResetIndex]); onResetAllChannelNumbers() }
+                AppStrings.CH_ASSIGN_TYPE,
+                assignType?.let { describeChannelType(it) } ?: "-",
+                Icons.Default.SettingsInputAntenna,
+                modifier = Modifier.paneItem(rs, 1, sidebarR),
+                onClick = {
+                    onClick(rs[1])
+                    // 押すたびに次の放送波へ送る。数が少ないのでダイアログは出さない。
+                    if (availableTypes.isNotEmpty()) {
+                        val i = availableTypes.indexOf(assignType)
+                        onAssignTypeChange(availableTypes[(i + 1) % availableTypes.size])
+                    }
+                }
+            )
+        }
+    }
+
+    SettingsSection("") {
+        Text(
+            if (perType) AppStrings.CH_ASSIGN_DESCRIPTION_PER_TYPE
+            else AppStrings.CH_ASSIGN_DESCRIPTION_SHARED,
+            style = MaterialTheme.typography.bodySmall,
+            color = KomorebiTheme.colors.textSecondary,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+
+        (1..NUMBER_KEY_COUNT).forEach { number ->
+            val index = 1 + typeRow + number - 1
+            val assignedId = channelAssignments[number]
+            SettingItem(
+                "数字キー $number",
+                assignedId?.let { channelNameOf(it) } ?: AppStrings.CH_ASSIGN_DEFAULT,
+                Icons.Default.Tv,
+                modifier = Modifier.paneItem(rs, index, sidebarR),
+                onClick = { onClick(rs[index]); onOpenChannelNumber(number) }
             )
         }
 
-        SettingsSection(AppStrings.KEY_BINDING_SECTION_DIAGNOSTIC) {
-            // 割り当てのないキーが押されたら、その keyCode をここに出す。
-            // 利用者が自分のリモコンのキーコードを自力で調べられるようにするためで、
-            // 問い合わせを受けたときも「ここの表示を教えてください」で済む。
-            SettingItem(
-                AppStrings.KEY_BINDING_LAST_UNASSIGNED,
-                lastUnassignedKeyCode?.let { describeKeyCode(it) }
-                    ?: AppStrings.KEY_BINDING_LAST_UNASSIGNED_NONE,
-                Icons.Default.HelpOutline,
-                modifier = Modifier.focusProperties { left = sidebarR },
-                onClick = {}
-            )
+        val resetIndex = rs.lastIndex
+        SettingItem(
+            AppStrings.CH_ASSIGN_RESET_ALL,
+            "",
+            Icons.Default.RestartAlt,
+            modifier = Modifier.paneItem(rs, resetIndex, sidebarR),
+            onClick = { onClick(rs[resetIndex]); onResetAllChannelNumbers() }
+        )
+    }
+}
 
-            val resetIndex = itemRs.lastIndex   // 一覧全体の最後
-            SettingItem(
-                AppStrings.KEY_BINDING_RESET_ALL,
-                "",
-                Icons.Default.RestartAlt,
-                modifier = Modifier
-                    .focusRequester(itemRs[resetIndex])
-                    .focusProperties {
-                        left = sidebarR
-                        up = itemRs.getOrNull(resetIndex - 1) ?: FocusRequester.Cancel
-                        // ★ 末尾なので下は止める。指定しないと Compose が最も近い
-                        // focusable を探しに行き、サイドバーの「ホームに戻る」へ飛ぶ。
-                        down = FocusRequester.Cancel
-                    },
-                onClick = { onClick(itemRs[resetIndex]); onResetAll() }
-            )
-        }
+/** 押されたキーのキーコードを確認する節。 */
+@Composable
+private fun KeyBindingDiagnosticPage(
+    lastUnassignedKeyCode: Int?,
+    firstItemR: FocusRequester,
+    sidebarR: FocusRequester,
+    onClick: (FocusRequester) -> Unit
+) {
+    val rs = rememberPaneRequesters(1, firstItemR)
+    SettingsSection("") {
+        // 割り当てのないキーが押されたら、その keyCode をここに出す。
+        // 利用者が自分のリモコンのキーコードを自力で調べられるようにするためで、
+        // 問い合わせを受けたときも「ここの表示を教えてください」で済む。
+        SettingItem(
+            AppStrings.KEY_BINDING_LAST_UNASSIGNED,
+            lastUnassignedKeyCode?.let { describeKeyCode(it) }
+                ?: AppStrings.KEY_BINDING_LAST_UNASSIGNED_NONE,
+            Icons.Default.HelpOutline,
+            modifier = Modifier.paneItem(rs, 0, sidebarR),
+            onClick = { onClick(rs[0]) }
+        )
     }
 }
 

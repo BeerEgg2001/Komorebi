@@ -193,9 +193,12 @@ fun LivePlayerScreen(
                 keyBindingContext.applicationContext,
                 KeyBindingEntryPoint::class.java
             ).keyBindingRepository().let { repo ->
-                // 2つの Flow を同時に購読する。どちらも設定画面で変更され得るため。
+                // 3つの Flow を同時に購読する。いずれも設定画面で変更され得るため。
                 launch {
                     repo.bindings.collect { ps.keyBindings = KeyBindingResolver(it) }
+                }
+                launch {
+                    repo.channelNumberAssignMode.collect { ps.channelNumberAssignMode = it }
                 }
                 repo.channelNumberAssignments.collect { ps.channelNumberAssignments = it }
             }
