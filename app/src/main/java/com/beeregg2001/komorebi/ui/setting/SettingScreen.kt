@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.*
 import com.beeregg2001.komorebi.ui.main.visibleHomeTabs
+import com.beeregg2001.komorebi.common.requestFocusWhenReady
 import com.beeregg2001.komorebi.common.safeRequestFocus
 import com.beeregg2001.komorebi.common.AppStrings
 import com.beeregg2001.komorebi.data.SettingsRepository
@@ -53,10 +54,41 @@ import kotlinx.coroutines.withContext
 import com.beeregg2001.komorebi.common.restartApp
 import dagger.hilt.android.EntryPointAccessors
 import com.beeregg2001.komorebi.di.KeyBindingEntryPoint
+import com.beeregg2001.komorebi.data.keybinding.ChannelAssignMode
+import com.beeregg2001.komorebi.data.keybinding.SHARED_ASSIGN_SCOPE
 import com.beeregg2001.komorebi.data.keybinding.KeyAction
 
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalTvMaterial3Api::class)
+/**
+ * 設定画面のカテゴリ一覧。**並び順がそのまま左ペインの並びになる。**
+ *
+ * 画面の外から特定のカテゴリへ飛ぶときは、番号を直接書かずに
+ * [settingsCategoryIndexOf] で引くこと。番号を書くと並びを変えたときにずれる。
+ * 実際、番組表設定を足したときに「設定画面へ進む」から無関係なコメント設定へ
+ * 着地する不具合が起きている。
+ */
+val SETTINGS_CATEGORIES = listOf(
+    Category(AppStrings.SETTINGS_CATEGORY_GENERAL, Icons.Default.SettingsApplications),
+    Category(AppStrings.SETTINGS_CATEGORY_CONNECTION, Icons.Default.CastConnected),
+    Category(AppStrings.SETTINGS_CATEGORY_PLAYBACK, Icons.Default.PlayCircle),
+    Category("録画設定", Icons.Default.VideoSettings),
+    Category(AppStrings.SETTINGS_CATEGORY_HOME, Icons.Default.Home),
+    Category(AppStrings.SETTINGS_CATEGORY_DISPLAY, Icons.Default.Dashboard),
+    // ★ 修正: 以前は「アドオン・ラボ」の後ろに置いていた。カテゴリ番号を直接指定して
+    // いる箇所があり、手前に挿すとそこがずれるためだった。名前で引くように変えたので、
+    // 使いやすい位置 (表示設定の下) へ移せるようになった。
+    Category(AppStrings.SETTINGS_CATEGORY_KEY_BINDING, Icons.Default.SettingsRemote),
+    Category("番組表設定", Icons.Default.GridOn),
+    Category(AppStrings.SETTINGS_CATEGORY_COMMENT, Icons.Default.Tv),
+    Category(AppStrings.SETTINGS_CATEGORY_LAB, Icons.Default.Science),
+    Category(AppStrings.SETTINGS_CATEGORY_APP_INFO, Icons.Default.Info)
+)
+
+/** カテゴリ名から並び順の番号を引く。見つからなければ先頭へ倒す。 */
+fun settingsCategoryIndexOf(name: String): Int =
+    SETTINGS_CATEGORIES.indexOfFirst { it.name == name }.takeIf { it >= 0 } ?: 0
+
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
@@ -82,6 +114,10 @@ fun SettingsScreen(
         .collectAsState(initial = KeyAction.entries.associateWith { it.defaultKeyCodes })
     val lastUnassignedKeyCode by keyBindingRepository.lastUnassignedKeyCode
         .collectAsState(initial = null)
+    val channelAssignments by keyBindingRepository.channelNumberAssignments
+        .collectAsState(initial = emptyMap())
+    val channelAssignMode by keyBindingRepository.channelNumberAssignMode
+        .collectAsState(initial = ChannelAssignMode.DEFAULT)
     val repository = remember { SettingsRepository(context) }
     val colors = KomorebiTheme.colors
     val currentTime = remember { LocalTime.now() }
@@ -105,6 +141,26 @@ fun SettingsScreen(
     val groupedChannels by channelViewModel.groupedChannels.collectAsState()
     val flatChannels = remember(groupedChannels) { groupedChannels.values.flatten() }
 
+    // ★ 追加: 数字キーの割り当てをどの組に対して行うか (項目5 段階7)。
+    // 放送波ごとに持つ設定のときは、設定画面でも編集する放送波を選ぶ必要がある。
+    // ライブ視聴中なら「いま見ている放送波」で決まるが、設定画面には見ている局が無いため。
+    val availableChannelTypes = remember(groupedChannels) { groupedChannels.keys.toList() }
+    val editingAssignType = uiState.channelAssignType
+        ?.takeIf { it in availableChannelTypes }
+        ?: availableChannelTypes.firstOrNull()
+    // 別のカテゴリへ移ったら入口のメニューへ戻す。
+    // 下位ページを開いたまま離れると、戻ってきたときにどこにいるか分からなくなる。
+    LaunchedEffect(uiState.selectedCategoryIndex) {
+        if (uiState.selectedCategoryIndex != settingsCategoryIndexOf(AppStrings.SETTINGS_CATEGORY_KEY_BINDING)) {
+            uiState.keyBindingPage = null
+        }
+    }
+
+    val assignScope = when (channelAssignMode) {
+        ChannelAssignMode.SHARED -> SHARED_ASSIGN_SCOPE
+        ChannelAssignMode.PER_TYPE -> editingAssignType ?: SHARED_ASSIGN_SCOPE
+    }
+
     var toastMessage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(toastMessage) {
         if (toastMessage != null) {
@@ -119,22 +175,7 @@ fun SettingsScreen(
         }
     }
 
-    val categories = listOf(
-        Category(AppStrings.SETTINGS_CATEGORY_GENERAL, Icons.Default.SettingsApplications),
-        Category(AppStrings.SETTINGS_CATEGORY_CONNECTION, Icons.Default.CastConnected),
-        Category(AppStrings.SETTINGS_CATEGORY_PLAYBACK, Icons.Default.PlayCircle),
-        Category("録画設定", Icons.Default.VideoSettings),
-        Category(AppStrings.SETTINGS_CATEGORY_HOME, Icons.Default.Home),
-        Category(AppStrings.SETTINGS_CATEGORY_DISPLAY, Icons.Default.Dashboard),
-        Category("番組表設定", Icons.Default.GridOn),
-        Category(AppStrings.SETTINGS_CATEGORY_COMMENT, Icons.Default.Tv),
-        Category(AppStrings.SETTINGS_CATEGORY_LAB, Icons.Default.Science),
-        // ★ 追加: リモコンキーの割り当て (項目5 段階5)。
-        // ラボ設定(8)より後ろへ入れているのは、MainRootScreen が Gemini API キーへ
-        // 飛ぶときにカテゴリ番号 8 を直接指定しているため。手前に挿すとそこがずれる。
-        Category(AppStrings.SETTINGS_CATEGORY_KEY_BINDING, Icons.Default.SettingsRemote),
-        Category(AppStrings.SETTINGS_CATEGORY_APP_INFO, Icons.Default.Info)
-    )
+    val categories = SETTINGS_CATEGORIES
     val categoryFocusRequesters = remember { List(categories.size) { FocusRequester() } }
     val homeBackRequester = remember { FocusRequester() }
 
@@ -200,6 +241,9 @@ fun SettingsScreen(
                 // ★ 追加: 「UI の大きさ」用に1個増強
                 FocusRequester()
             ),
+            // リモコンキー: 項目数はアクション数で決まるため、ここでは使わない
+            // (KeyBindingSettingsContent 側で remember して持つ)
+            listOf(FocusRequester()),
             listOf(FocusRequester(), FocusRequester(), FocusRequester(), FocusRequester()),
             listOf(
                 FocusRequester(),
@@ -209,9 +253,6 @@ fun SettingsScreen(
                 FocusRequester()
             ),
             listOf(FocusRequester(), FocusRequester(), FocusRequester()),
-            // リモコンキー: 項目数はアクション数で決まるため、ここでは使わない
-            // (KeyBindingSettingsContent 側で remember して持つ)
-            listOf(FocusRequester()),
             // アプリ情報: 「テレビ再生能力」「オープンソースライセンス」の2項目
             listOf(FocusRequester(), FocusRequester())
         )
@@ -312,6 +353,19 @@ fun SettingsScreen(
                             // 既にフォーカスを持っていた要素がそのまま残るなど取りこぼしはありうる
                             // ため、この読み替えは最終防衛線として残す。
                             closeDialog()
+                        } else if (uiState.keyBindingPage != null && !uiState.isSidebarFocused) {
+                            // ★ 追加: リモコンキーの下位ページにいるなら、
+                            // 設定画面ごと閉じずに入口のメニューへ戻す (項目5 段階7)。
+                            // 入った項目へフォーカスを戻すのは、ダイアログを閉じたときと同じ手順。
+                            uiState.keyBindingPage = null
+                            // isRestoringFocus はサイドバーがフォーカスを奪い返すのを止める。
+                            // 戻した先が確定する前にサイドバーへ行くと、入った項目へ帰れない。
+                            uiState.isRestoringFocus = true
+                            scope.launch {
+                                uiState.restoreFocusRequester
+                                    ?.requestFocusWhenReady("KeyBindingPage_Back")
+                                uiState.isRestoringFocus = false
+                            }
                         } else if (!uiState.isSidebarFocused) {
                             categoryFocusRequesters.getOrNull(uiState.selectedCategoryIndex)
                                 ?.safeRequestFocus("Back_To_Sidebar")
@@ -1090,7 +1144,7 @@ fun SettingsScreen(
                             itemFocusRequesters[5][5]
                         ) { uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 5 }
 
-                        6 -> EpgSettingsContent(
+                        7 -> EpgSettingsContent(
                             pref = prefs,
                             onEditColumn = {
                                 uiState.activeDialog = SettingDialogState.Selection(
@@ -1129,16 +1183,16 @@ fun SettingsScreen(
                                     prefs.epgFontSizeScale
                                 ) { viewModel.updateEpgFontSizeScale(it) }
                             },
-                            colR = itemFocusRequesters[6][0],
-                            hourR = itemFocusRequesters[6][1],
-                            fontR = itemFocusRequesters[6][2],
-                            sidebarR = categoryFocusRequesters[6],
+                            colR = itemFocusRequesters[7][0],
+                            hourR = itemFocusRequesters[7][1],
+                            fontR = itemFocusRequesters[7][2],
+                            sidebarR = categoryFocusRequesters[7],
                             onClick = {
-                                uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 6
+                                uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 7
                             }
                         )
 
-                        7 -> CommentSettingsContent(
+                        8 -> CommentSettingsContent(
                             prefs.commentDefaultDisplay,
                             prefs.commentSpeed,
                             prefs.commentFontSize,
@@ -1162,24 +1216,24 @@ fun SettingsScreen(
                                     )
                                 }
                             },
-                            itemFocusRequesters[7][0],
-                            itemFocusRequesters[7][1],
-                            itemFocusRequesters[7][2],
-                            itemFocusRequesters[7][3],
-                            itemFocusRequesters[7][4],
-                            categoryFocusRequesters[7]
-                        ) { uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 7 }
+                            itemFocusRequesters[8][0],
+                            itemFocusRequesters[8][1],
+                            itemFocusRequesters[8][2],
+                            itemFocusRequesters[8][3],
+                            itemFocusRequesters[8][4],
+                            categoryFocusRequesters[8]
+                        ) { uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 8 }
 
-                        8 -> LabSettingsContent(
+                        9 -> LabSettingsContent(
                             prefs.geminiApiKey,
                             prefs.geminiApiKeyStatus,
                             isValidatingGeminiApiKey,
                             prefs.favoriteBaseballTeams,
                             prefs.labAllowMirakurunDual,
-                            itemFocusRequesters[8][0],
-                            itemFocusRequesters[8][1],
-                            itemFocusRequesters[8][2],
-                            categoryFocusRequesters[8],
+                            itemFocusRequesters[9][0],
+                            itemFocusRequesters[9][1],
+                            itemFocusRequesters[9][2],
+                            categoryFocusRequesters[9],
                             { uiState.activeDialog = SettingDialogState.GeminiSetup },
                             {
                                 uiState.activeDialog = SettingDialogState.MultiSelection(
@@ -1224,11 +1278,11 @@ fun SettingsScreen(
                                     }
                                 }
                             }) {
-                            uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 8
+                            uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 9
                         }
 
                         // ★ 追加: リモコンキーの割り当て (項目5 段階5)
-                        9 -> KeyBindingSettingsContent(
+                        6 -> KeyBindingSettingsContent(
                             bindings = keyBindings,
                             lastUnassignedKeyCode = lastUnassignedKeyCode,
                             onAssign = { uiState.assigningKeyAction = it },
@@ -1239,9 +1293,30 @@ fun SettingsScreen(
                                     confirmButtonText = AppStrings.KEY_BINDING_RESET_ALL_BUTTON
                                 ) { scope.launch { keyBindingRepository.resetAll() } }
                             },
-                            firstItemR = itemFocusRequesters[9][0],
-                            sidebarR = categoryFocusRequesters[9]
-                        ) { uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 9 }
+                            page = uiState.keyBindingPage,
+                            onOpenPage = { uiState.keyBindingPage = it },
+                            assignMode = channelAssignMode,
+                            onAssignModeChange = {
+                                scope.launch { keyBindingRepository.setChannelNumberAssignMode(it) }
+                            },
+                            assignType = editingAssignType,
+                            availableTypes = availableChannelTypes,
+                            onAssignTypeChange = { uiState.channelAssignType = it },
+                            channelAssignments = channelAssignments[assignScope].orEmpty(),
+                            onOpenChannelNumber = { uiState.assigningChannelNumber = it },
+                            onResetAllChannelNumbers = {
+                                uiState.activeDialog = SettingDialogState.ConfirmClear(
+                                    title = AppStrings.CH_ASSIGN_RESET_ALL_TITLE,
+                                    message = AppStrings.CH_ASSIGN_RESET_ALL_MESSAGE,
+                                    confirmButtonText = AppStrings.KEY_BINDING_RESET_ALL_BUTTON
+                                ) { scope.launch { keyBindingRepository.clearAllChannelNumbers() } }
+                            },
+                            channelNameOf = { id ->
+                                flatChannels.firstOrNull { it.displayChannelId == id }?.name ?: id
+                            },
+                            firstItemR = itemFocusRequesters[6][0],
+                            sidebarR = categoryFocusRequesters[6]
+                        ) { uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 6 }
 
                         10 -> AppInfoContent(
                             { uiState.activeDialog = SettingDialogState.Licenses },
@@ -1368,6 +1443,55 @@ fun SettingsScreen(
         // ★ 追加: キーの割り当てダイアログ (項目5 段階5)。
         // activeDialog とは別に持っている。押されたキーをすべて拾う必要があり、
         // 他のダイアログと同じ仕組みに乗せると、ダイアログ側のキー処理と噛み合わないため。
+        // ★ 追加: 数字キーの割り当てダイアログ (項目5 段階6)
+        uiState.assigningChannelNumber?.let { number ->
+            val closeChannelDialog = {
+                uiState.assigningChannelNumber = null
+                uiState.isRestoringFocus = true
+                scope.launch {
+                    delay(300)
+                    uiState.restoreFocusRequester?.safeRequestFocus("ChannelAssign_Restore")
+                    delay(100)
+                    uiState.isRestoringFocus = false
+                }
+                Unit
+            }
+            ChannelNumberAssignDialog(
+                number = number,
+                // ★ 変更: その番号のリモコン番号を持つ局だけでなく、
+                // **その放送波のすべての局**から選べるようにした (項目5 段階7)。
+                // テレビの「チャンネル設定」も放送波の中なら任意の局を任意の番号へ
+                // 割り当てられるため。1組だけ持つ設定のときは放送波も問わない。
+                candidates = when (channelAssignMode) {
+                    ChannelAssignMode.SHARED -> flatChannels
+                    ChannelAssignMode.PER_TYPE ->
+                        editingAssignType?.let { groupedChannels[it].orEmpty() } ?: flatChannels
+                },
+                // 1組だけ持つ設定では放送波が混ざるので、どの放送波の局か分かるようにする
+                showChannelType = channelAssignMode == ChannelAssignMode.SHARED,
+                assignedChannelId = channelAssignments[assignScope]?.get(number),
+                onAssign = { channel ->
+                    closeChannelDialog()
+                    scope.launch {
+                        keyBindingRepository.assignChannelNumber(
+                            assignScope, number, channel.displayChannelId
+                        )
+                        toastMessage = String.format(
+                            AppStrings.CH_ASSIGN_DONE_TOAST, number, channel.name
+                        )
+                    }
+                },
+                onClearAssignment = {
+                    closeChannelDialog()
+                    scope.launch {
+                        keyBindingRepository.clearChannelNumber(assignScope, number)
+                        toastMessage = String.format(AppStrings.CH_ASSIGN_CLEARED_TOAST, number)
+                    }
+                },
+                onDismiss = closeChannelDialog
+            )
+        }
+
         uiState.assigningKeyAction?.let { action ->
             // ダイアログを閉じたあと、開く前にいた項目へフォーカスを戻す。
             // これをしないと、閉じた時点でフォーカスの行き先が無くなり操作できなくなる。

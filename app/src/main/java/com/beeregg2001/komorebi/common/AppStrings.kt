@@ -224,7 +224,7 @@ object AppStrings {
     const val KEY_BINDING_SECTION_LIVE = "ライブ視聴"
     const val KEY_BINDING_SECTION_VIDEO = "録画再生"
     const val KEY_BINDING_SECTION_DIAGNOSTIC = "キーコードの確認"
-    const val KEY_BINDING_RESET_ALL = "すべて既定に戻す"
+    const val KEY_BINDING_RESET_ALL = "キーの割り当てをすべて既定に戻す"
     const val KEY_BINDING_RESET_ALL_TITLE = "キーの割り当てをすべて既定に戻しますか？"
     const val KEY_BINDING_RESET_ALL_MESSAGE = "お使いのリモコンに合わせて変更した割り当てが、すべて最初の状態に戻ります。"
     const val KEY_BINDING_RESET_ALL_BUTTON = "既定に戻す"
@@ -242,6 +242,40 @@ object AppStrings {
     const val KEY_BINDING_CONFLICT_BUTTON = "移す"
     const val KEY_BINDING_ASSIGNED_TOAST = "「%s」に %s を割り当てました"
     const val KEY_BINDING_RESET_TOAST = "「%s」を既定に戻しました"
+
+    // ★ 追加: 数字キーの割り当て (項目5 段階6)
+    const val CH_ASSIGN_SECTION = "数字キーの割り当て"
+    const val CH_ASSIGN_OPEN = "数字キーに放送局を割り当てる"
+    const val CH_ASSIGN_OPEN_VALUE = "%d 件設定済み"
+    const val CH_ASSIGN_OPEN_NONE = "未設定"
+    const val CH_ASSIGN_TITLE = "数字キーの割り当て"
+    const val CH_ASSIGN_DESCRIPTION =
+        "リモコンの数字キーを押したときに選ぶ放送局を指定できます。指定していない番号は、放送局が持つリモコン番号のとおりに選局します。"
+    const val CH_ASSIGN_DEFAULT = "既定 (リモコン番号のまま)"
+    const val CH_ASSIGN_PICK_TITLE = "「%d」に割り当てる放送局"
+    const val CH_ASSIGN_PICK_DEFAULT = "既定に戻す"
+    const val CH_ASSIGN_RESET_ALL = "数字キーの割り当てをすべて既定に戻す"
+
+    // ★ 追加: リモコンキー設定の階層化 (項目5 段階7)
+    const val KEY_BINDING_PAGE_ACTIONS = "キーの割り当て"
+    const val KEY_BINDING_PAGE_ACTIONS_DESC = "どのキーで何を操作するかを変更します"
+    const val KEY_BINDING_PAGE_NUMBERS_DESC = "数字キーで選ぶ放送局を変更します"
+    const val KEY_BINDING_PAGE_DIAGNOSTIC_DESC = "リモコンのキーコードを調べます"
+
+    // ★ 追加: 数字キーの割り当て方 (項目5 段階7)
+    const val CH_ASSIGN_MODE = "割り当て方"
+    const val CH_ASSIGN_MODE_PER_TYPE = "放送波ごとに設定する"
+    const val CH_ASSIGN_MODE_SHARED = "放送波を問わず1組だけ設定する"
+    const val CH_ASSIGN_TYPE = "編集する放送波"
+    const val CH_ASSIGN_DESCRIPTION_PER_TYPE =
+        "選んだ放送波の中から、数字キーに割り当てる放送局を指定できます。テレビのチャンネル設定と同じで、いま見ている放送波の中だけで選局します。"
+    const val CH_ASSIGN_DESCRIPTION_SHARED =
+        "放送波を問わず、数字キーに割り当てる放送局を指定できます。地デジを見ているときでも、指定しておけばBSなどの放送局へ移れます。"
+    const val CH_ASSIGN_RESET_ALL_TITLE = "数字キーの割り当てをすべて既定に戻しますか？"
+    const val CH_ASSIGN_RESET_ALL_MESSAGE = "指定した放送局がすべて解除され、リモコン番号のとおりに選局するようになります。"
+    const val CH_ASSIGN_DONE_TOAST = "「%d」に %s を割り当てました"
+    const val CH_ASSIGN_CLEARED_TOAST = "「%d」を既定に戻しました"
+    const val CH_ASSIGN_NO_CHANNEL = "チャンネルがまだ読み込まれていません"
 
     // ★ 追加: HTTPS の証明書検証に関する設定 (Issue #136)
     const val SETTINGS_SECTION_SECURITY = "セキュリティ"

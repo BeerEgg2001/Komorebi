@@ -15,6 +15,8 @@ import com.beeregg2001.komorebi.data.model.StreamSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import com.beeregg2001.komorebi.data.keybinding.KeyBindingResolver
+import com.beeregg2001.komorebi.data.keybinding.ChannelAssignMode
+import com.beeregg2001.komorebi.data.keybinding.SHARED_ASSIGN_SCOPE
 import com.beeregg2001.komorebi.data.keybinding.KeyAction
 import com.beeregg2001.komorebi.data.keybinding.ChannelNumberKeys
 
@@ -112,6 +114,17 @@ class LivePlayerState(
      */
     var keyBindings by mutableStateOf(KeyBindingResolver.DEFAULT)
 
+    /**
+     * 数字キーに割り当てられたチャンネル (放送波 → リモコン番号 → チャンネル表示ID)。
+     *
+     * テレビの「チャンネル設定」に相当する。設定していない番号は含まれず、
+     * その場合は remocon_Id による既定の選局になる。
+     */
+    var channelNumberAssignments by mutableStateOf<Map<String, Map<Int, String>>>(emptyMap())
+
+    /** 数字キーの割り当てを放送波ごとに持つか、1組だけ持つか。 */
+    var channelNumberAssignMode by mutableStateOf(ChannelAssignMode.DEFAULT)
+
     var lCropZoom by mutableFloatStateOf(100f)
     var lCropX by mutableFloatStateOf(0f)
     var lCropY by mutableFloatStateOf(0f)
@@ -168,21 +181,49 @@ class LivePlayerState(
         onPinnedOverlayChange: (Boolean) -> Unit,
         onShowToast: (String) -> Unit
     ) {
-        // いま見ている放送種別の中から探す。地デジを見ているときに
-        // BS の同じ番号へ飛ぶと、利用者の意図と違う動きになるため。
-        val currentGroup = groupedChannels.entries
-            .find { (_, list) -> list.any { it.id == currentChannelItem.id } }
-        val candidates = (currentGroup?.value ?: groupedChannels.values.flatten())
-            .filter { it.remocon_Id == remoconId }
+        val allChannels = groupedChannels.values.flatten()
+        // いま見ている放送種別。地デジを見ているときに BS の同じ番号へ飛ぶと、
+        // 利用者の意図と違う動きになるため、既定ではこの中だけで探す。
+        val currentType = groupedChannels.entries
+            .find { (_, list) -> list.any { it.id == currentChannelItem.id } }?.key
 
-        if (candidates.isEmpty()) {
+        // 割り当てをどの組から引くか。放送波ごとに持つ設定ならいま見ている放送波、
+        // 1組だけ持つ設定なら放送波によらない擬似的なキーを使う。
+        val scope = when (channelNumberAssignMode) {
+            ChannelAssignMode.SHARED -> SHARED_ASSIGN_SCOPE
+            ChannelAssignMode.PER_TYPE -> currentType
+        }
+        val assignedId = scope?.let { channelNumberAssignments[it]?.get(remoconId) }
+
+        // ★ 重要: 割り当て先は remocon_Id が番号と一致するとは限らない。
+        // テレビの「チャンネル設定」と同じく、放送波の中であれば任意の局を
+        // 任意の番号へ割り当てられるようにしたため、
+        // 「その番号の局」の中から探すと指定が無視されてしまう。全体から引く。
+        val assigned = assignedId?.let { id -> allChannels.firstOrNull { it.displayChannelId == id } }
+
+        val ordered = if (assigned != null) {
+            // 指定された局を先頭に、**その局と同じリモコン番号の局**を続ける。
+            // 固定にせず続けて押せるようにするのは、サブチャンネルへ移れるようにするため。
+            // 「その番号の局」ではなく「指定した局の仲間」を続けるので、
+            // 例えば 4 に NHK を指定すると、続けて押したときに NHK のサブチャンネルへ送れる。
+            val siblings = allChannels.filter {
+                it.type == assigned.type && it.remocon_Id == assigned.remocon_Id
+            }
+            listOf(assigned) + (siblings - assigned)
+        } else {
+            // 未設定の番号は従来どおり remocon_Id で選ぶ。
+            val pool = if (currentType != null) groupedChannels[currentType].orEmpty() else allChannels
+            pool.filter { it.remocon_Id == remoconId }
+        }
+
+        if (ordered.isEmpty()) {
             onShowToast("リモコン $remoconId のチャンネルは見つかりませんでした")
             return
         }
 
-        val currentIndex = candidates.indexOfFirst { it.id == currentChannelItem.id }
+        val currentIndex = ordered.indexOfFirst { it.id == currentChannelItem.id }
         // 候補に入っていなければ先頭、入っていれば次へ (末尾なら先頭へ戻る)
-        val next = candidates[(currentIndex + 1) % candidates.size]
+        val next = ordered[(currentIndex + 1) % ordered.size]
 
         onManualOverlayChange(false)
         onPinnedOverlayChange(false)

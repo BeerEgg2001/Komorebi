@@ -169,6 +169,15 @@ class SettingUiState(initialCategoryIndex: Int = 0) {
      * null でない間は割り当てダイアログを出し、押されたキーを拾う。
      */
     var assigningKeyAction by mutableStateOf<KeyAction?>(null)
+
+    /** 割り当て先を選んでいる数字キーの番号 (項目5 段階6)。null なら開いていない。 */
+    var assigningChannelNumber by mutableStateOf<Int?>(null)
+
+    // ★ 追加: リモコンキー設定の下位ページ (項目5 段階7)。null なら入口のメニュー。
+    var keyBindingPage by mutableStateOf<KeyBindingPage?>(null)
+
+    /** 数字キーの割り当てで編集中の放送波。放送波ごとに持つ設定のときだけ使う。 */
+    var channelAssignType by mutableStateOf<String?>(null)
     var isSidebarFocused by mutableStateOf(true)
     var isRestoringFocus by mutableStateOf(false)
 }
