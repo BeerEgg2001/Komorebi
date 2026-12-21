@@ -2,6 +2,8 @@
 
 package com.beeregg2001.komorebi.ui.main
 
+import com.beeregg2001.komorebi.ui.setting.settingsCategoryIndexOf
+import com.beeregg2001.komorebi.common.AppStrings
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
@@ -822,11 +824,11 @@ fun MainRootScreen(
                 onGoToSettings = {
                     closeAiConcierge(true)
                     // ★ 修正: Gemini APIキー設定は「ラボ設定」カテゴリ(SettingScreen.ktの
-                    // categories定義でインデックス8、itemFocusRequesters[8][2]がAPIキー項目)にあるが、
-                    // 番組表設定カテゴリの追加でカテゴリの並びがずれた後もここが7(コメント設定)の
-                    // ままだったため、「設定画面へ進む」ボタンから遷移すると無関係なコメント設定に
-                    // 着地していた。
-                    state.settingsInitialCategoryIndex = 8
+                    // ★ 修正: 以前はここにカテゴリ番号を直接書いていた。番組表設定を足して
+                    // 並びがずれたとき、ここが古い番号のままで無関係なコメント設定へ着地する
+                    // 不具合が起きている。同じことを繰り返さないよう名前で引く。
+                    state.settingsInitialCategoryIndex =
+                        settingsCategoryIndexOf(AppStrings.SETTINGS_CATEGORY_LAB)
                     state.settingsInitialFocusItemIndex = 2
                     state.isSettingsOpen = true
                 },

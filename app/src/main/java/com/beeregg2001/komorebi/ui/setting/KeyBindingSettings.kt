@@ -51,6 +51,9 @@ import androidx.compose.runtime.getValue
  * 数値だけは出す。**利用者が自分のリモコンのキーを識別できることが目的**なので、
  * 名前が分からないからといって伏せてしまうと役に立たない。
  */
+/** 数字キーの個数 (1〜12)。テレビのリモコンに合わせている。 */
+private const val NUMBER_KEY_COUNT = 12
+
 fun describeKeyCode(keyCode: Int): String {
     val name = runCatching { NativeKeyEvent.keyCodeToString(keyCode) }.getOrNull()
     // keyCodeToString は未知のキーに "KEYCODE_(1234)" のような文字列を返す
@@ -69,6 +72,12 @@ fun KeyBindingSettingsContent(
     lastUnassignedKeyCode: Int?,
     onAssign: (KeyAction) -> Unit,
     onResetAll: () -> Unit,
+    // ★ 追加: 数字キーの割り当て (項目5 段階6)
+    channelAssignments: Map<Int, String>,
+    onOpenChannelNumber: (Int) -> Unit,
+    onResetAllChannelNumbers: () -> Unit,
+    // チャンネル表示ID から名前を引く。設定画面側がチャンネル一覧を持っているため委譲する。
+    channelNameOf: (String) -> String,
     // ★ サイドバーから右キーで入ってくる先。SettingScreen が持つ
     // itemFocusRequesters[カテゴリ番号][0] がここへ渡される。
     // 独自に remember したものを使うと、サイドバーの right が
@@ -80,10 +89,17 @@ fun KeyBindingSettingsContent(
     val liveActions = remember { KeyAction.forScope(ActionScope.LIVE) }
     val videoActions = remember { KeyAction.forScope(ActionScope.VIDEO) }
     // 項目の数はアクションの数で決まるので、ここで確保する
-    // 先頭だけは呼び出し元から受け取る (サイドバーの移動先になっているため)
+    // 先頭だけは呼び出し元から受け取る (サイドバーの移動先になっているため)。
+    // アクション + 数字キー 12 個 + 各セクションの「すべて既定に戻す」2つ を通しで持ち、
+    // 上下の繋がりが途切れないようにする。
+    // ★ 修正: 以前は数字キーの分を確保しておらず、FocusRequester も付けていなかったため、
+    // 字幕の切り替えから下キーを押すと数字キーを飛ばして「すべて既定に戻す」へ飛んでいた。
+    val itemCount = liveActions.size + videoActions.size + NUMBER_KEY_COUNT + 2
     val itemRs = remember(liveActions.size, videoActions.size, firstItemR) {
-        listOf(firstItemR) + List(liveActions.size + videoActions.size) { FocusRequester() }
+        listOf(firstItemR) + List(itemCount - 1) { FocusRequester() }
     }
+    // 数字キーが始まる位置
+    val numberKeyStart = liveActions.size + videoActions.size
 
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         Text(
@@ -122,6 +138,52 @@ fun KeyBindingSettingsContent(
             }
         }
 
+        // ★ 追加: 数字キーの割り当て (項目5 段階6)。
+        // テレビの「チャンネル設定」に相当し、同じリモコン番号に複数の局がある地域で
+        // よく見る局を先頭に指定できる。
+        SettingsSection(AppStrings.CH_ASSIGN_SECTION) {
+            Text(
+                AppStrings.CH_ASSIGN_DESCRIPTION,
+                style = MaterialTheme.typography.bodySmall,
+                color = KomorebiTheme.colors.textSecondary,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+
+            // 1〜12 を並べる。番号ごとに割り当て先を表示する。
+            (1..NUMBER_KEY_COUNT).forEach { number ->
+                val index = numberKeyStart + number - 1
+                val assignedName = channelAssignments[number]
+                SettingItem(
+                    "数字キー $number",
+                    assignedName?.let { channelNameOf(it) } ?: AppStrings.CH_ASSIGN_DEFAULT,
+                    Icons.Default.Tv,
+                    modifier = Modifier
+                        .focusRequester(itemRs[index])
+                        .focusProperties {
+                            left = sidebarR
+                            itemRs.getOrNull(index - 1)?.let { up = it }
+                            itemRs.getOrNull(index + 1)?.let { down = it }
+                        },
+                    onClick = { onClick(itemRs[index]); onOpenChannelNumber(number) }
+                )
+            }
+
+            val chResetIndex = numberKeyStart + NUMBER_KEY_COUNT
+            SettingItem(
+                AppStrings.CH_ASSIGN_RESET_ALL,
+                "",
+                Icons.Default.RestartAlt,
+                modifier = Modifier
+                    .focusRequester(itemRs[chResetIndex])
+                    .focusProperties {
+                        left = sidebarR
+                        up = itemRs[chResetIndex - 1]
+                        itemRs.getOrNull(chResetIndex + 1)?.let { down = it }
+                    },
+                onClick = { onClick(itemRs[chResetIndex]); onResetAllChannelNumbers() }
+            )
+        }
+
         SettingsSection(AppStrings.KEY_BINDING_SECTION_DIAGNOSTIC) {
             // 割り当てのないキーが押されたら、その keyCode をここに出す。
             // 利用者が自分のリモコンのキーコードを自力で調べられるようにするためで、
@@ -135,7 +197,7 @@ fun KeyBindingSettingsContent(
                 onClick = {}
             )
 
-            val resetIndex = itemRs.lastIndex
+            val resetIndex = itemRs.lastIndex   // 一覧全体の最後
             SettingItem(
                 AppStrings.KEY_BINDING_RESET_ALL,
                 "",
