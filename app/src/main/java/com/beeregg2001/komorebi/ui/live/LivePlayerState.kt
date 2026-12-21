@@ -112,6 +112,14 @@ class LivePlayerState(
      */
     var keyBindings by mutableStateOf(KeyBindingResolver.DEFAULT)
 
+    /**
+     * 数字キーに割り当てられたチャンネル (リモコン番号 → チャンネル表示ID)。
+     *
+     * テレビの「チャンネル設定」に相当する。設定していない番号は含まれず、
+     * その場合は remocon_Id による既定の選局になる。
+     */
+    var channelNumberAssignments by mutableStateOf<Map<Int, String>>(emptyMap())
+
     var lCropZoom by mutableFloatStateOf(100f)
     var lCropX by mutableFloatStateOf(0f)
     var lCropY by mutableFloatStateOf(0f)
@@ -180,9 +188,20 @@ class LivePlayerState(
             return
         }
 
-        val currentIndex = candidates.indexOfFirst { it.id == currentChannelItem.id }
+        // ★ 追加: 利用者がこの番号へチャンネルを指定していれば、それを先頭へ持ってくる。
+        // 固定にせず並べ替えに留めるのは、指定した局のサブチャンネルへも
+        // 続けて押すことで移れるようにするため (テレビの挙動に合わせている)。
+        val assignedId = channelNumberAssignments[remoconId]
+        val ordered = if (assignedId != null) {
+            val assigned = candidates.filter { it.displayChannelId == assignedId }
+            assigned + (candidates - assigned.toSet())
+        } else {
+            candidates
+        }
+
+        val currentIndex = ordered.indexOfFirst { it.id == currentChannelItem.id }
         // 候補に入っていなければ先頭、入っていれば次へ (末尾なら先頭へ戻る)
-        val next = candidates[(currentIndex + 1) % candidates.size]
+        val next = ordered[(currentIndex + 1) % ordered.size]
 
         onManualOverlayChange(false)
         onPinnedOverlayChange(false)
