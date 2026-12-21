@@ -243,6 +243,24 @@ object AppStrings {
     const val KEY_BINDING_ASSIGNED_TOAST = "「%s」に %s を割り当てました"
     const val KEY_BINDING_RESET_TOAST = "「%s」を既定に戻しました"
 
+    // ★ 追加: 数字キーの割り当て (項目5 段階6)
+    const val CH_ASSIGN_SECTION = "数字キーの割り当て"
+    const val CH_ASSIGN_OPEN = "数字キーに放送局を割り当てる"
+    const val CH_ASSIGN_OPEN_VALUE = "%d 件設定済み"
+    const val CH_ASSIGN_OPEN_NONE = "未設定"
+    const val CH_ASSIGN_TITLE = "数字キーの割り当て"
+    const val CH_ASSIGN_DESCRIPTION =
+        "リモコンの数字キーを押したときに選ぶ放送局を指定できます。指定していない番号は、放送局が持つリモコン番号のとおりに選局します。"
+    const val CH_ASSIGN_DEFAULT = "既定 (リモコン番号のまま)"
+    const val CH_ASSIGN_PICK_TITLE = "「%d」に割り当てる放送局"
+    const val CH_ASSIGN_PICK_DEFAULT = "既定に戻す"
+    const val CH_ASSIGN_RESET_ALL = "すべて既定に戻す"
+    const val CH_ASSIGN_RESET_ALL_TITLE = "数字キーの割り当てをすべて既定に戻しますか？"
+    const val CH_ASSIGN_RESET_ALL_MESSAGE = "指定した放送局がすべて解除され、リモコン番号のとおりに選局するようになります。"
+    const val CH_ASSIGN_DONE_TOAST = "「%d」に %s を割り当てました"
+    const val CH_ASSIGN_CLEARED_TOAST = "「%d」を既定に戻しました"
+    const val CH_ASSIGN_NO_CHANNEL = "チャンネルがまだ読み込まれていません"
+
     // ★ 追加: HTTPS の証明書検証に関する設定 (Issue #136)
     const val SETTINGS_SECTION_SECURITY = "セキュリティ"
     const val SETTINGS_ITEM_ALLOW_SELF_SIGNED = "自己署名証明書を許可する"

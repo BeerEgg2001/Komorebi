@@ -45,6 +45,18 @@ class KeyBindingRepository @Inject constructor(
          * 利用者が自分のリモコンの keyCode を自力で調べられるよう、設定画面に出す。
          */
         val LAST_UNASSIGNED_KEY_CODE = intPreferencesKey("last_unassigned_key_code")
+
+        /**
+         * リモコンの数字キーに割り当てるチャンネル。テレビの「チャンネル設定」に相当する。
+         *
+         * ```json
+         * {"4": "gr041", "6": "gr061"}
+         * ```
+         *
+         * キーはリモコン番号 (1〜12)、値はチャンネルの表示ID。
+         * **未設定の番号は remocon_Id による既定の選局になる。**
+         */
+        val CHANNEL_NUMBER_ASSIGNMENTS = stringPreferencesKey("channel_number_assignments")
     }
 
     private fun parse(json: String?): Map<KeyAction, Set<Int>> {
@@ -128,6 +140,58 @@ class KeyBindingRepository @Inject constructor(
     /** すべての割り当てを消し、既定値に戻す。 */
     suspend fun resetAll() {
         context.dataStore.edit { it.remove(KEY_BINDINGS) }
+    }
+
+    /**
+     * リモコン番号 → チャンネル表示ID の対応。設定していない番号は含まれない。
+     *
+     * テレビの「チャンネル設定」と同じで、**同じリモコン番号に複数の局がある地域**で
+     * よく見る局を指定するためのもの。指定した局が候補の先頭に来る。
+     */
+    val channelNumberAssignments: Flow<Map<Int, String>> =
+        context.dataStore.data.map { parseChannelAssignments(it[CHANNEL_NUMBER_ASSIGNMENTS]) }
+
+    private fun parseChannelAssignments(json: String?): Map<Int, String> {
+        if (json.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(json)
+            buildMap {
+                for (key in obj.keys()) {
+                    val number = key.toIntOrNull() ?: continue
+                    val channelId = obj.optString(key).takeIf { it.isNotBlank() } ?: continue
+                    put(number, channelId)
+                }
+            }
+        }.onFailure {
+            Log.w(TAG, "channel_number_assignments の読み込みに失敗したため既定値を使う", it)
+        }.getOrDefault(emptyMap())
+    }
+
+    /** 数字キー [number] に [channelId] を割り当てる。 */
+    suspend fun assignChannelNumber(number: Int, channelId: String) {
+        context.dataStore.edit { prefs ->
+            val current = parseChannelAssignments(prefs[CHANNEL_NUMBER_ASSIGNMENTS]).toMutableMap()
+            current[number] = channelId
+            prefs[CHANNEL_NUMBER_ASSIGNMENTS] = JSONObject().apply {
+                for ((n, id) in current) put(n.toString(), id)
+            }.toString()
+        }
+    }
+
+    /** 数字キー [number] の割り当てを消し、remocon_Id による既定の動作に戻す。 */
+    suspend fun clearChannelNumber(number: Int) {
+        context.dataStore.edit { prefs ->
+            val current = parseChannelAssignments(prefs[CHANNEL_NUMBER_ASSIGNMENTS]).toMutableMap()
+            current.remove(number)
+            prefs[CHANNEL_NUMBER_ASSIGNMENTS] = JSONObject().apply {
+                for ((n, id) in current) put(n.toString(), id)
+            }.toString()
+        }
+    }
+
+    /** 数字キーの割り当てをすべて消す。 */
+    suspend fun clearAllChannelNumbers() {
+        context.dataStore.edit { it.remove(CHANNEL_NUMBER_ASSIGNMENTS) }
     }
 
     suspend fun recordUnassignedKey(keyCode: Int) {

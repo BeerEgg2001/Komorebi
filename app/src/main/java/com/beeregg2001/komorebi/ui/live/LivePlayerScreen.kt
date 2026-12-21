@@ -192,7 +192,13 @@ fun LivePlayerScreen(
             EntryPointAccessors.fromApplication(
                 keyBindingContext.applicationContext,
                 KeyBindingEntryPoint::class.java
-            ).keyBindingRepository().bindings.collect { ps.keyBindings = KeyBindingResolver(it) }
+            ).keyBindingRepository().let { repo ->
+                // 2つの Flow を同時に購読する。どちらも設定画面で変更され得るため。
+                launch {
+                    repo.bindings.collect { ps.keyBindings = KeyBindingResolver(it) }
+                }
+                repo.channelNumberAssignments.collect { ps.channelNumberAssignments = it }
+            }
         }.onFailure {
             // 読み込めなくても既定値で動くので、視聴そのものは止めない
             Log.w("LivePlayerScreen", "キー割り当ての読み込みに失敗したため既定値を使う", it)

@@ -69,6 +69,12 @@ fun KeyBindingSettingsContent(
     lastUnassignedKeyCode: Int?,
     onAssign: (KeyAction) -> Unit,
     onResetAll: () -> Unit,
+    // ★ 追加: 数字キーの割り当て (項目5 段階6)
+    channelAssignments: Map<Int, String>,
+    onOpenChannelNumber: (Int) -> Unit,
+    onResetAllChannelNumbers: () -> Unit,
+    // チャンネル表示ID から名前を引く。設定画面側がチャンネル一覧を持っているため委譲する。
+    channelNameOf: (String) -> String,
     // ★ サイドバーから右キーで入ってくる先。SettingScreen が持つ
     // itemFocusRequesters[カテゴリ番号][0] がここへ渡される。
     // 独自に remember したものを使うと、サイドバーの right が
@@ -120,6 +126,38 @@ fun KeyBindingSettingsContent(
                     onClick = { onClick(itemRs[index]); onAssign(action) }
                 )
             }
+        }
+
+        // ★ 追加: 数字キーの割り当て (項目5 段階6)。
+        // テレビの「チャンネル設定」に相当し、同じリモコン番号に複数の局がある地域で
+        // よく見る局を先頭に指定できる。
+        SettingsSection(AppStrings.CH_ASSIGN_SECTION) {
+            Text(
+                AppStrings.CH_ASSIGN_DESCRIPTION,
+                style = MaterialTheme.typography.bodySmall,
+                color = KomorebiTheme.colors.textSecondary,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+
+            // 1〜12 を並べる。番号ごとに割り当て先を表示する。
+            (1..12).forEach { number ->
+                val assignedName = channelAssignments[number]
+                SettingItem(
+                    "数字キー $number",
+                    assignedName?.let { channelNameOf(it) } ?: AppStrings.CH_ASSIGN_DEFAULT,
+                    Icons.Default.Tv,
+                    modifier = Modifier.focusProperties { left = sidebarR },
+                    onClick = { onOpenChannelNumber(number) }
+                )
+            }
+
+            SettingItem(
+                AppStrings.CH_ASSIGN_RESET_ALL,
+                "",
+                Icons.Default.RestartAlt,
+                modifier = Modifier.focusProperties { left = sidebarR },
+                onClick = onResetAllChannelNumbers
+            )
         }
 
         SettingsSection(AppStrings.KEY_BINDING_SECTION_DIAGNOSTIC) {

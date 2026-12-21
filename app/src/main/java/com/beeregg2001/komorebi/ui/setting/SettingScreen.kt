@@ -82,6 +82,8 @@ fun SettingsScreen(
         .collectAsState(initial = KeyAction.entries.associateWith { it.defaultKeyCodes })
     val lastUnassignedKeyCode by keyBindingRepository.lastUnassignedKeyCode
         .collectAsState(initial = null)
+    val channelAssignments by keyBindingRepository.channelNumberAssignments
+        .collectAsState(initial = emptyMap())
     val repository = remember { SettingsRepository(context) }
     val colors = KomorebiTheme.colors
     val currentTime = remember { LocalTime.now() }
@@ -1239,6 +1241,18 @@ fun SettingsScreen(
                                     confirmButtonText = AppStrings.KEY_BINDING_RESET_ALL_BUTTON
                                 ) { scope.launch { keyBindingRepository.resetAll() } }
                             },
+                            channelAssignments = channelAssignments,
+                            onOpenChannelNumber = { uiState.assigningChannelNumber = it },
+                            onResetAllChannelNumbers = {
+                                uiState.activeDialog = SettingDialogState.ConfirmClear(
+                                    title = AppStrings.CH_ASSIGN_RESET_ALL_TITLE,
+                                    message = AppStrings.CH_ASSIGN_RESET_ALL_MESSAGE,
+                                    confirmButtonText = AppStrings.KEY_BINDING_RESET_ALL_BUTTON
+                                ) { scope.launch { keyBindingRepository.clearAllChannelNumbers() } }
+                            },
+                            channelNameOf = { id ->
+                                flatChannels.firstOrNull { it.displayChannelId == id }?.name ?: id
+                            },
                             firstItemR = itemFocusRequesters[9][0],
                             sidebarR = categoryFocusRequesters[9]
                         ) { uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 9 }
@@ -1368,6 +1382,44 @@ fun SettingsScreen(
         // ★ 追加: キーの割り当てダイアログ (項目5 段階5)。
         // activeDialog とは別に持っている。押されたキーをすべて拾う必要があり、
         // 他のダイアログと同じ仕組みに乗せると、ダイアログ側のキー処理と噛み合わないため。
+        // ★ 追加: 数字キーの割り当てダイアログ (項目5 段階6)
+        uiState.assigningChannelNumber?.let { number ->
+            val closeChannelDialog = {
+                uiState.assigningChannelNumber = null
+                uiState.isRestoringFocus = true
+                scope.launch {
+                    delay(300)
+                    uiState.restoreFocusRequester?.safeRequestFocus("ChannelAssign_Restore")
+                    delay(100)
+                    uiState.isRestoringFocus = false
+                }
+                Unit
+            }
+            ChannelNumberAssignDialog(
+                number = number,
+                // その番号のリモコン番号を持つ局に絞る
+                candidates = flatChannels.filter { it.remocon_Id == number },
+                assignedChannelId = channelAssignments[number],
+                onAssign = { channel ->
+                    closeChannelDialog()
+                    scope.launch {
+                        keyBindingRepository.assignChannelNumber(number, channel.displayChannelId)
+                        toastMessage = String.format(
+                            AppStrings.CH_ASSIGN_DONE_TOAST, number, channel.name
+                        )
+                    }
+                },
+                onClearAssignment = {
+                    closeChannelDialog()
+                    scope.launch {
+                        keyBindingRepository.clearChannelNumber(number)
+                        toastMessage = String.format(AppStrings.CH_ASSIGN_CLEARED_TOAST, number)
+                    }
+                },
+                onDismiss = closeChannelDialog
+            )
+        }
+
         uiState.assigningKeyAction?.let { action ->
             // ダイアログを閉じたあと、開く前にいた項目へフォーカスを戻す。
             // これをしないと、閉じた時点でフォーカスの行き先が無くなり操作できなくなる。
