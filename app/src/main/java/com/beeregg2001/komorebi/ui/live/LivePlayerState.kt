@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import com.beeregg2001.komorebi.data.keybinding.KeyBindingResolver
 import com.beeregg2001.komorebi.data.keybinding.KeyAction
+import com.beeregg2001.komorebi.data.keybinding.ChannelNumberKeys
 
 data class SignalMetadata(
     val videoRes: String = "-",
@@ -148,6 +149,51 @@ class LivePlayerState(
     }
 
     /**
+     * リモコンキーID が [remoconId] の放送局へ切り替える。
+     *
+     * 同じ番号に複数の放送局がある場合 (地域違いやサブチャンネルなど) は、
+     * **いま見ているものが候補に含まれていれば次の候補へ送る。** テレビのリモコンで
+     * 同じ数字を続けて押したときの挙動に合わせている。
+     *
+     * 猶予時間は設けていない。「現在のチャンネルが候補の何番目か」だけで次を決められるため、
+     * 最後に押した時刻を覚えておく必要がない。間を空けて押しても同じように送られる。
+     */
+    private fun selectChannelByRemoconId(
+        remoconId: Int,
+        currentChannelItem: Channel,
+        groupedChannels: Map<String, List<Channel>>,
+        onChannelSelect: (Channel) -> Unit,
+        onShowOverlayChange: (Boolean) -> Unit,
+        onManualOverlayChange: (Boolean) -> Unit,
+        onPinnedOverlayChange: (Boolean) -> Unit,
+        onShowToast: (String) -> Unit
+    ) {
+        // いま見ている放送種別の中から探す。地デジを見ているときに
+        // BS の同じ番号へ飛ぶと、利用者の意図と違う動きになるため。
+        val currentGroup = groupedChannels.entries
+            .find { (_, list) -> list.any { it.id == currentChannelItem.id } }
+        val candidates = (currentGroup?.value ?: groupedChannels.values.flatten())
+            .filter { it.remocon_Id == remoconId }
+
+        if (candidates.isEmpty()) {
+            onShowToast("リモコン $remoconId のチャンネルは見つかりませんでした")
+            return
+        }
+
+        val currentIndex = candidates.indexOfFirst { it.id == currentChannelItem.id }
+        // 候補に入っていなければ先頭、入っていれば次へ (末尾なら先頭へ戻る)
+        val next = candidates[(currentIndex + 1) % candidates.size]
+
+        onManualOverlayChange(false)
+        onPinnedOverlayChange(false)
+        onShowOverlayChange(false)
+        onChannelSelect(next)
+        // 選局が成功したときはトーストを出さない。
+        // ライブ視聴では選局時にオーバーレイがチャンネル名を表示するため、
+        // トーストと二重になる。見つからなかったときだけ知らせる。
+    }
+
+    /**
      * 現在のチャンネルから [direction] 個ぶん離れたチャンネルへ切り替える。
      *
      * [direction] は +1 で次、-1 で前。同じ放送種別のグループ内で巡回し、
@@ -205,7 +251,9 @@ class LivePlayerState(
         onOpenGuide: () -> Unit = {},
         onToggleCaptions: () -> Unit = {},
         // ★ 追加: 割り当てのないキーが押されたときに呼ばれる (項目5 段階5)
-        onUnassignedKey: (Int) -> Unit = {}
+        onUnassignedKey: (Int) -> Unit = {},
+        // ★ 追加: 音声切替キーから呼ばれる (項目5 段階4 / Issue #102)
+        onToggleAudio: () -> Unit = {}
     ): Boolean {
         if (lCropMode == LCropMode.DIRECT_ADJUST) {
             val keyCode = keyEvent.nativeKeyEvent.keyCode
@@ -258,6 +306,21 @@ class LivePlayerState(
             this.lastInteractionTime = System.currentTimeMillis()
         }
 
+        // ★ 追加: 数字キーによる直接選局 (項目5 段階4)。
+        // テレビのリモコンの「1」〜「12」と同じ操作で、放送局のリモコンキーID へ切り替える。
+        // 論理アクションより先に見るのは、数字キーは割り当ての対象外で、
+        // 他のアクションと衝突しないため。
+        if (isActionDown) {
+            ChannelNumberKeys.remoconIdOf(keyCode)?.let { remoconId ->
+                selectChannelByRemoconId(
+                    remoconId, currentChannelItem, groupedChannels,
+                    onChannelSelect, onShowOverlayChange,
+                    onManualOverlayChange, onPinnedOverlayChange, onShowToast
+                )
+                return true
+            }
+        }
+
         // ★ 追加: リモコンの専用キー (項目5 段階3)。
         // 十字キーや決定キーより先に見るのは、専用キーは画面の状態によらず
         // 同じ働きをするべきだから。サブメニューを開いていても選局できる。
@@ -303,6 +366,11 @@ class LivePlayerState(
 
                 KeyAction.TOGGLE_CAPTIONS -> {
                     onToggleCaptions()
+                    return true
+                }
+
+                KeyAction.TOGGLE_AUDIO -> {
+                    onToggleAudio()
                     return true
                 }
 

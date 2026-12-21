@@ -64,7 +64,14 @@ enum class KeyAction(
     ),
 
     // --- 両方 ---
-    TOGGLE_CAPTIONS("字幕の切り替え", ActionScope.BOTH, setOf(KeyEvent.KEYCODE_CAPTIONS));
+    TOGGLE_CAPTIONS("字幕の切り替え", ActionScope.BOTH, setOf(KeyEvent.KEYCODE_CAPTIONS)),
+
+    // 音声切替キーは SONY BRAVIA のリモコンなどが送ってくる (Issue #102 で実機の報告あり)
+    TOGGLE_AUDIO(
+        "音声の切り替え",
+        ActionScope.LIVE,
+        setOf(KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK)
+    );
 
     companion object {
         /** 設定画面で [scope] ごとに並べるための絞り込み。BOTH は両方に出す。 */
