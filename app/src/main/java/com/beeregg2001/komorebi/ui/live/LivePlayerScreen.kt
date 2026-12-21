@@ -229,6 +229,30 @@ fun LivePlayerScreen(
 
     val danmakuViewRef = remember { mutableStateOf<IDanmakuView?>(null) }
     val mainPlayer by livePlayerViewModel.mainPlayer.collectAsState()
+
+    // ★ 追加: 音声の切り替えをここへまとめ、サブメニューとリモコンの音声切替キーの
+    // 両方から呼ぶ (項目5 段階4 / Issue #102)。字幕と同じ構成。
+    val toggleAudioMode: () -> Unit = {
+                ps.currentAudioMode =
+                    if (ps.currentAudioMode == AudioMode.MAIN) AudioMode.SUB else AudioMode.MAIN
+                mainPlayer?.let { player ->
+                    val tracks =
+                        player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                    if (tracks.size >= 2) {
+                        player.trackSelectionParameters =
+                            player.trackSelectionParameters.buildUpon()
+                                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                .addOverride(
+                                    TrackSelectionOverride(
+                                        tracks[if (ps.currentAudioMode == AudioMode.SUB) 1 else 0].mediaTrackGroup,
+                                        0
+                                    )
+                                )
+                                .build()
+                    }
+                }
+                onShowToast("音声: ${if (ps.currentAudioMode == AudioMode.MAIN) "主音声" else "副音声"}")
+    }
     val dualPlayer by livePlayerViewModel.dualPlayer.collectAsState()
     val mainSubtitleLanguages by livePlayerViewModel.mainSubtitleLanguages.collectAsState()
     val dualSubtitleLanguages by livePlayerViewModel.dualSubtitleLanguages.collectAsState()
@@ -689,6 +713,7 @@ fun LivePlayerScreen(
                     onBackPressed = onBackPressed,
                     onOpenGuide = onOpenGuide,
                     onToggleCaptions = toggleSubtitle,
+                    onToggleAudio = toggleAudioMode,
                     // 割り当てのないキーを記録し、設定画面で確認できるようにする
                     onUnassignedKey = { code ->
                         scope.launch {
@@ -1040,27 +1065,7 @@ fun LivePlayerScreen(
                     ps.isEdcbDirect = isDirect
                     onSubMenuToggle(false)
                 },
-                onAudioToggle = {
-                    ps.currentAudioMode =
-                        if (ps.currentAudioMode == AudioMode.MAIN) AudioMode.SUB else AudioMode.MAIN
-                    mainPlayer?.let { player ->
-                        val tracks =
-                            player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-                        if (tracks.size >= 2) {
-                            player.trackSelectionParameters =
-                                player.trackSelectionParameters.buildUpon()
-                                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                                    .addOverride(
-                                        TrackSelectionOverride(
-                                            tracks[if (ps.currentAudioMode == AudioMode.SUB) 1 else 0].mediaTrackGroup,
-                                            0
-                                        )
-                                    )
-                                    .build()
-                        }
-                    }
-                    onShowToast("音声: ${if (ps.currentAudioMode == AudioMode.MAIN) "主音声" else "副音声"}")
-                },
+                onAudioToggle = toggleAudioMode,
                 onSubtitleToggle = toggleSubtitle,
                 onSubtitleLanguageToggle = {
                     val nextLanguageId = if (currentSubtitleLanguageId == 1) 2 else 1
