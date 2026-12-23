@@ -23,10 +23,10 @@ fun formatWatchedAt(millis: Long): String =
 
 /** 入力されたアドレスから、送信先の URL を作る。パスがなければ RecShelf の API のパスを足す。空・不正なら null */
 fun reportEndpoint(input: String): String? {
-    val text = input.trim().trimEnd('/')
-    if (text.isEmpty()) return null
-    val url = if (text.startsWith("http://") || text.startsWith("https://")) text else "http://$text"
-    val rest = url.substringAfter("://")
+    val text = input.trim()
+    val scheme = listOf("http://", "https://").firstOrNull { text.startsWith(it) }
+    val rest = text.removePrefix(scheme ?: "").trimEnd('/')
     if (rest.isEmpty() || rest.startsWith("/") || rest.any { it.isWhitespace() }) return null
+    val url = (scheme ?: "http://") + rest
     return if ('/' in rest) url else "$url/api/playback/report"
 }
