@@ -282,6 +282,8 @@ fun ConnectionSettingsContent(
     overridePortR: FocusRequester,
     cfIdR: FocusRequester,
     cfSecretR: FocusRequester,
+    reportUrl: String,
+    reportUrlR: FocusRequester,
     sidebarR: FocusRequester,
     onClick: (FocusRequester) -> Unit
 ) {
@@ -592,6 +594,7 @@ fun ConnectionSettingsContent(
                     .focusProperties {
                         left = sidebarR
                         up = cfIdR
+                        down = reportUrlR
                     },
                 onClick = {
                     onClick(cfSecretR); onEdit(
@@ -599,6 +602,21 @@ fun ConnectionSettingsContent(
                     cfClientSecret
                 )
                 })
+        }
+
+        // RecShelf フォーク
+        SettingsSection("RecShelf 連携") {
+            SettingItem(
+                "視聴位置の報告先 (URL)",
+                reportUrl.ifEmpty { AppStrings.SETTINGS_VALUE_UNSET },
+                Icons.Default.Cloud,
+                modifier = Modifier
+                    .focusRequester(reportUrlR)
+                    .focusProperties {
+                        left = sidebarR
+                        up = cfSecretR
+                    },
+                onClick = { onClick(reportUrlR); onEdit("視聴位置の報告先 (URL)", reportUrl) })
         }
     }
 }

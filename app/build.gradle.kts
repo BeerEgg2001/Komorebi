@@ -171,6 +171,7 @@ dependencies {
     // --- OkHttp ---
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:okhttp-sse:4.12.0")
+    testImplementation("junit:junit:4.13.2")
 
     // --- Room (KSPへの移行を推奨) ---
     val room_version = "2.7.0-alpha11" // 2.7.0より安定している2.6.1を一旦推奨

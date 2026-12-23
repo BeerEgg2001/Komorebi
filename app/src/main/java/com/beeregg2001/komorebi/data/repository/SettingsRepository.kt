@@ -96,6 +96,9 @@ class SettingsRepository @Inject constructor(
         val EPG_FONT_SIZE_SCALE = stringPreferencesKey("epg_font_size_scale")
         val EPG_VISIBLE_HOURS = stringPreferencesKey("epg_visible_hours")
 
+        // RecShelf フォーク: 視聴位置の報告先
+        val RECSHELF_REPORT_URL = stringPreferencesKey("recshelf_report_url")
+
         // ★ 追加: Cloudflare Zero Trust (Cloudflare Access) サービストークン
         val CF_ACCESS_CLIENT_ID = stringPreferencesKey("cf_access_client_id")
         val CF_ACCESS_CLIENT_SECRET = stringPreferencesKey("cf_access_client_secret")
@@ -212,6 +215,9 @@ class SettingsRepository @Inject constructor(
     val epgColumnCount: Flow<String> = context.dataStore.data.map { it[EPG_COLUMN_COUNT] ?: "7" }
     val epgFontSizeScale: Flow<String> = context.dataStore.data.map { it[EPG_FONT_SIZE_SCALE] ?: "1.0" }
     val epgVisibleHours: Flow<String> = context.dataStore.data.map { it[EPG_VISIBLE_HOURS] ?: "6" }
+
+    val recShelfReportUrl: Flow<String> =
+        context.dataStore.data.map { it[RECSHELF_REPORT_URL] ?: "" }
 
     // ★ 追加: Cloudflare Zero Trust サービストークンのFlow
     val cfAccessClientId: Flow<String> =

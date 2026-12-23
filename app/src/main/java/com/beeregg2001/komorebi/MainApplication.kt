@@ -39,6 +39,9 @@ class MainApplication : Application(), Configuration.Provider, ImageLoaderFactor
     @Inject
     lateinit var cloudflareAccessInterceptor: CloudflareAccessInterceptor
 
+    @Inject
+    lateinit var positionReporter: com.beeregg2001.komorebi.data.recshelf.PositionReporter
+
     // ★ 追加: Coil (AsyncImage) の画像取得にも Cloudflare Access ヘッダーを付与
     // ★ 最適化: Android TV はメモリ・CPU ともに非力なため、Coil のデフォルト任せをやめて
     //           メモリ／ディスクキャッシュを明示設定する。
@@ -85,6 +88,7 @@ class MainApplication : Application(), Configuration.Provider, ImageLoaderFactor
     override fun onCreate() {
         super.onCreate()
         ColdStartDiag.mark("MainApplication.onCreate")
+        positionReporter.start() // 前回送れなかった視聴位置の報告を送る
 
         // バックグラウンド同期スケジュールを登録する。
         //

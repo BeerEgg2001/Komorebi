@@ -34,7 +34,8 @@ class VideoPlayerViewModel @Inject constructor(
     private val recordProvider: RecordProvider,
     private val historyRepository: WatchHistoryRepository,
     private val settingsRepository: SettingsRepository,
-    private val recordSyncEngine: RecordSyncEngine
+    private val recordSyncEngine: RecordSyncEngine,
+    private val positionReporter: com.beeregg2001.komorebi.data.recshelf.PositionReporter
 ) : ViewModel() {
 
     companion object {
@@ -398,7 +399,13 @@ class VideoPlayerViewModel @Inject constructor(
         }
     }
 
+    /** RecShelf フォーク: 視聴位置を、設定した送信先に報告する */
+    fun reportPosition(program: RecordedProgram, positionSeconds: Double) {
+        positionReporter.report(program.id, positionSeconds, program.recordedVideo.duration)
+    }
+
     fun updateWatchHistory(program: RecordedProgram, positionSeconds: Double) {
+        reportPosition(program, positionSeconds)
         viewModelScope.launch(Dispatchers.IO) {
             historyRepository.saveWatchHistory(program, positionSeconds)
         }

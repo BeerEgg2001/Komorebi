@@ -362,6 +362,19 @@ fun VideoPlayerScreen(
     // リコンポジションで最新の値を捕捉する普通のラムダにする(memo化するほど重い処理ではない)。
     val getCurrentPositionMs: () -> Long =
         { if (isOffsetBasedStream || isEdcbDirect || isKonomiOriginal) vs.playbackOffsetMs + exoPlayer.currentPosition else exoPlayer.currentPosition }
+    // RecShelf フォーク: 再生している間、ときどき視聴位置を報告する(止めたとき・戻ったときは updateWatchHistory から)
+    val currentPositionForReport by rememberUpdatedState(getCurrentPositionMs)
+    val currentProgramForReport by rememberUpdatedState(program)
+    LaunchedEffect(program.id, smbItem, exoPlayer) {
+        if (smbItem != null) return@LaunchedEffect
+        while (true) {
+            delay(30_000) // 開いた直後は、前の番組の位置が残っていることがあるので、待ってから
+            if (exoPlayer.isPlaying) {
+                videoPlayerViewModel.reportPosition(currentProgramForReport, currentPositionForReport() / 1000.0)
+            }
+        }
+    }
+
     val subtitleCue = rememberNativeCaptionCue(
         events = subtitleEvents,
         enabled = vs.isSubtitleEnabled,

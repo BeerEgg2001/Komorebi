@@ -47,6 +47,9 @@ jobs:
             curl -fsSL "${urls[$i]}" -o "app/src/main/res/font/notosansjp_${names[$i]}.ttf"
           done
 
+      - name: 単体テスト
+        run: ./gradlew :app:testDebugUnitTest
+
       - name: APK をビルド
         run: |
           set -euo pipefail

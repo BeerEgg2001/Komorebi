@@ -116,6 +116,9 @@ fun SettingsScreen(
     val batchItemRs =
         remember(prefs.postRecordingBatchList) { List(prefs.postRecordingBatchList.size) { FocusRequester() } }
     val edcbPlayMethodR = remember { FocusRequester() }
+    // RecShelf フォーク
+    val reportUrl by repository.recShelfReportUrl.collectAsState(initial = "")
+    val reportUrlR = remember { FocusRequester() }
     val smbItemRs =
         remember(prefs.smbServerList) { List(prefs.smbServerList.size) { FocusRequester() } }
 
@@ -441,6 +444,7 @@ fun SettingsScreen(
                                     placeholder = when (t) {
                                         AppStrings.SETTINGS_INPUT_CF_CLIENT_ID -> AppStrings.SETTINGS_PLACEHOLDER_CF_CLIENT_ID
                                         AppStrings.SETTINGS_INPUT_CF_CLIENT_SECRET -> AppStrings.SETTINGS_PLACEHOLDER_CF_CLIENT_SECRET
+                                        "視聴位置の報告先 (URL)" -> "http://100.x.x.x:8765"
                                         else -> null
                                     }
                                 ) { input ->
@@ -495,6 +499,11 @@ fun SettingsScreen(
                                             "EPGStation (ポート)" -> repository.saveString(
                                                 SettingsRepository.EPGSTATION_PORT,
                                                 sanitizedInput
+                                            )
+
+                                            "視聴位置の報告先 (URL)" -> repository.saveString(
+                                                SettingsRepository.RECSHELF_REPORT_URL,
+                                                sanitizedInput.trim()
                                             )
 
                                             AppStrings.SETTINGS_INPUT_CF_CLIENT_ID -> repository.saveString(
@@ -586,6 +595,8 @@ fun SettingsScreen(
                             itemFocusRequesters[1][6],
                             itemFocusRequesters[1][8],
                             itemFocusRequesters[1][9],
+                            reportUrl,
+                            reportUrlR,
                             categoryFocusRequesters[1]
                         ) { uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 1 }
 
