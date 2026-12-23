@@ -1,7 +1,6 @@
 package com.beeregg2001.komorebi.data.recshelf
 
 import com.google.gson.Gson
-import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -21,8 +20,8 @@ class PositionReportTest {
 
     @Test
     fun json_has_the_fields_of_the_api() {
-        val json = JsonParser.parseString(Gson().toJson(report(7, 10.5))).asJsonObject
-        assertEquals(setOf("backend", "video_id", "position", "duration", "watched_at"), json.keySet())
+        val json = Gson().toJsonTree(report(7, 10.5)).asJsonObject
+        assertEquals(setOf("backend", "video_id", "position", "duration", "watched_at"), json.entrySet().map { it.key }.toSet())
     }
 
     @Test
