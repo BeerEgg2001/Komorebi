@@ -23,7 +23,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.beeregg2001.Komorebi"
+        applicationId = "com.beeregg2001.Komorebi.recshelf"
         minSdk = 24
         targetSdk = 34
         versionCode = 19 // 数値を1つ上げる
@@ -57,8 +57,22 @@ android {
     // 指定しない場合は最新が使われますが、固定したほうがビルドが安定します
     // ndkVersion = "25.1.8937393"
 
+    // 署名の鍵は環境変数で渡す(GitHub Actions 用)。未指定なら release は未署名のまま
+    val keystoreFile = System.getenv("KEYSTORE_FILE")
+    if (keystoreFile != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(keystoreFile)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
 //            isMinifyEnabled = true       // コード圧縮を有効化
 //            isShrinkResources = true     // 未使用の画像やリソースも削除
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

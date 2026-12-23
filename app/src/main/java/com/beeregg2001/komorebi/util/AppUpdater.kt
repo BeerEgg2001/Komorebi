@@ -45,9 +45,9 @@ class AppUpdater @Inject constructor(
 
     private val client = OkHttpClient()
 
-    // ★ご自身のGitHubのversion.jsonのRaw URLに書き換えてください
+    // フォーク版の version.json を参照する(本家の APK を更新として案内しないため)
     private val versionJsonUrl =
-        "https://raw.githubusercontent.com/BeerEgg2001/Komorebi/main/version.json"
+        "https://raw.githubusercontent.com/nabezo7/Komorebi/recshelf/version.json"
 
     // ★ 修正: 引数に receiveBetaUpdates フラグを追加し、デフォルトは false (Stable) とする
     suspend fun checkForUpdates(receiveBetaUpdates: Boolean = false) = withContext(Dispatchers.IO) {

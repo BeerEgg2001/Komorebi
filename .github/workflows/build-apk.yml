@@ -1,0 +1,67 @@
+name: APK ビルド
+
+on:
+  push:
+    branches: [recshelf, 'claude/**']
+  pull_request:
+    branches: [recshelf]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # 署名の鍵は GitHub の Secrets に置く。未登録ならデバッグ版をビルドする
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: CMake をインストール
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.30.5" > /dev/null
+
+      # フォントは .gitignore 対象のため、README の手順で取得する
+      - name: フォント (Noto Sans JP) を取得
+        run: |
+          set -euo pipefail
+          css=$(curl -fsSL "https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@100;300;400;500;600;700" -A "Mozilla/5.0")
+          mapfile -t urls < <(echo "$css" | grep -oP 'url\(\K[^)]+')
+          names=(thin light regular medium semibold bold)
+          test "${#urls[@]}" -eq "${#names[@]}"
+          for i in "${!names[@]}"; do
+            curl -fsSL "${urls[$i]}" -o "app/src/main/res/font/notosansjp_${names[$i]}.ttf"
+          done
+
+      - name: APK をビルド
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+            variant=Release
+          else
+            echo "::warning::署名の鍵が未登録のため、デバッグ版をビルドします(ビルドのたびに署名が変わり、上書きインストールできません)"
+            variant=Debug
+          fi
+          ./gradlew ":app:assemble$variant"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: komorebi-recshelf-apk
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
