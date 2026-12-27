@@ -1,5 +1,9 @@
 package com.beeregg2001.komorebi.ui.video.components
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
+import com.beeregg2001.komorebi.util.DeviceProfile
 import android.annotation.SuppressLint
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -73,7 +77,6 @@ fun RecordSeriesContent(
 ) {
     val colors = KomorebiTheme.colors
     val isListReady by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.isNotEmpty() } }
-    val isScrollInProgress = listState.isScrollInProgress
     val backendType by settingViewModel.backendType.collectAsState()
 
     // ★ 追加: 各アイテムの FocusRequester を保持するマップ
@@ -84,16 +87,19 @@ fun RecordSeriesContent(
     }
 
     // ★ 追加: スクロール位置を監視し、見えている一番上のアイテムのFocusRequesterを更新する
-    val firstVisibleItemIndex by remember { derivedStateOf { listState.firstVisibleItemIndex } }
-    LaunchedEffect(firstVisibleItemIndex, seriesList.size) {
-        val firstVisibleIndex = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
-        val requester = if (firstVisibleIndex != null && firstVisibleIndex in seriesList.indices) {
-            itemFocusRequesters[seriesList[firstVisibleIndex].representativeVideoId]
-                ?: firstItemFocusRequester
-        } else {
-            firstItemFocusRequester
+    LaunchedEffect(listState, seriesList.size) {
+        snapshotFlow { listState.firstVisibleItemIndex }.collectLatest {
+            // 通知すると親画面全体が作り直されるため、スクロールが落ち着くまで待つ
+            delay(250)
+            val firstVisibleIndex = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
+            val requester = if (firstVisibleIndex != null && firstVisibleIndex in seriesList.indices) {
+                itemFocusRequesters[seriesList[firstVisibleIndex].representativeVideoId]
+                    ?: firstItemFocusRequester
+            } else {
+                firstItemFocusRequester
+            }
+            onTopBarDownRequesterChanged(requester)
         }
-        onTopBarDownRequesterChanged(requester)
     }
 
     LaunchedEffect(ticketManager.currentTicket, ticketManager.issueTime) {
@@ -102,10 +108,8 @@ fun RecordSeriesContent(
             val index = seriesList.indexOfFirst { it.representativeVideoId == targetId }
             if (index != -1) {
                 listState.scrollToItem(maxOf(0, index - 1))
-            } else {
-                listState.scrollToItem(0)
             }
-        } else if (ticketManager.currentTicket == FocusTicket.LIST_TOP) {
+        } else if (ticketManager.currentTicket == FocusTicket.LIST_TOP && !ticketManager.isStale) {
             listState.scrollToItem(0)
         }
     }
@@ -174,7 +178,7 @@ fun RecordSeriesContent(
                         .onKeyEvent { event ->
                             if (event.type == KeyEventType.KeyDown) {
                                 if (event.key == Key.DirectionLeft) {
-                                    if (!isScrollInProgress) {
+                                    if (!listState.isScrollInProgress) {
                                         onOpenNavPane()
                                     }
                                     return@onKeyEvent true
@@ -216,7 +220,7 @@ fun RecordSeriesContent(
                             AsyncImage(
                                 model = ImageRequest.Builder(LocalContext.current)
                                     .data(currentThumbnailUrl)
-                                    .crossfade(true).build(),
+                                    .crossfade(DeviceProfile.of(LocalContext.current).useImageCrossfade).build(),
                                 contentDescription = null,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,

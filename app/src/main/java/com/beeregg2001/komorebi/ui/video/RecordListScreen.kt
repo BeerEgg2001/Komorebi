@@ -2,6 +2,7 @@
 
 package com.beeregg2001.komorebi.ui.video
 
+import com.beeregg2001.komorebi.common.UserNavigation
 import android.os.Build
 import android.util.Log
 import androidx.activity.compose.BackHandler
@@ -105,7 +106,8 @@ fun RecordListScreen(
 ) {
     val colors = KomorebiTheme.colors
     val scope = rememberCoroutineScope()
-    val syncProgress by viewModel.syncProgress.collectAsState()
+    // 進捗は表示している箇所の中でだけ読み、更新のたびに画面全体が作り直されないようにする
+    val syncProgressState = viewModel.syncProgress.collectAsState()
 
     val pagedRecordings = viewModel.pagedRecordings.collectAsLazyPagingItems()
     val searchHistory by viewModel.searchHistory.collectAsState()
@@ -269,12 +271,13 @@ fun RecordListScreen(
 
     LaunchedEffect(aiFocusReturnTick) {
         if (aiFocusReturnTick > 0) {
+            val since = UserNavigation.generation
             delay(400)
 
             if (lastKnownFocusedId != null) {
-                ticketManager.issue(FocusTicket.TARGET_ID, lastKnownFocusedId)
+                ticketManager.issue(FocusTicket.TARGET_ID, lastKnownFocusedId, since = since)
             } else {
-                ticketManager.issue(FocusTicket.LIST_TOP)
+                ticketManager.issue(FocusTicket.LIST_TOP, since = since)
             }
             onAiReturnConsumed()
         }
@@ -283,7 +286,10 @@ fun RecordListScreen(
     LaunchedEffect(currentTicket, issueTime, isListFirstItemReady, hasContent, isLoadingAny) {
         when (currentTicket) {
             FocusTicket.LIST_TOP -> {
-                if (hasContent && isListFirstItemReady && !isLoadingAny) {
+                // 読み込みを待つ間に利用者が移動していたら、先頭へ引き戻さない
+                if (ticketManager.isStale) {
+                    ticketManager.consume(FocusTicket.LIST_TOP)
+                } else if (hasContent && isListFirstItemReady && !isLoadingAny) {
                     // isListFirstItemReady で既に描画完了を待っているため、ここでの固定待ちは不要。
                     // 配置されていなければフレーム単位で再試行される。
                     focuses.firstItem.requestFocusWhenReady("Ticket_LIST_TOP")
@@ -317,9 +323,10 @@ fun RecordListScreen(
 
     LaunchedEffect(Unit) {
         if (menuState.isInitialFocusRequested) {
+            val since = UserNavigation.generation
             delay(200)
             if (!isReturningFromPlayer) {
-                ticketManager.issue(FocusTicket.LIST_TOP)
+                ticketManager.issue(FocusTicket.LIST_TOP, since = since)
             }
             menuState.isInitialFocusRequested = false
         }
@@ -343,11 +350,12 @@ fun RecordListScreen(
             // ★ 追加: onProgramClick を経由しない遷移（AIコンシェルジュ等）に備えた保険。
             // メニューが開いたままだとフォーカス復帰チケットが効かない。
             menuState.closeAllMenus()
+            val since = UserNavigation.generation
             delay(150)
             if (lastPlayedProgramId != null) {
-                ticketManager.issue(FocusTicket.TARGET_ID, lastPlayedProgramId)
+                ticketManager.issue(FocusTicket.TARGET_ID, lastPlayedProgramId, since = since)
             } else {
-                ticketManager.issue(FocusTicket.LIST_TOP)
+                ticketManager.issue(FocusTicket.LIST_TOP, since = since)
             }
             onReturnFocusConsumed()
         }
@@ -661,6 +669,7 @@ fun RecordListScreen(
                             .background(colors.background),
                         contentAlignment = Alignment.Center
                     ) {
+                        val syncProgress = syncProgressState.value
                         if (syncProgress.isInitialSyncPhase && syncProgress.current == 0) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 CircularProgressIndicator(color = colors.textPrimary)

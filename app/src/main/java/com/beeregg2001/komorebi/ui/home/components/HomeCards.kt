@@ -2,6 +2,7 @@
 
 package com.beeregg2001.komorebi.ui.home.components
 
+import com.beeregg2001.komorebi.util.DeviceProfile
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.BorderStroke
@@ -288,7 +289,7 @@ fun WatchHistoryCard(
     val imageRequest = remember(currentThumbnailUrl) {
         ImageRequest.Builder(context)
             .data(currentThumbnailUrl)
-            .crossfade(true)
+            .crossfade(DeviceProfile.of(context).useImageCrossfade)
             .memoryCacheKey(currentThumbnailUrl)
             .diskCacheKey(currentThumbnailUrl)
             .memoryCachePolicy(CachePolicy.ENABLED)

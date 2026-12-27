@@ -1,5 +1,6 @@
 package com.beeregg2001.komorebi.ui.components
 
+import com.beeregg2001.komorebi.util.DeviceProfile
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -123,7 +124,7 @@ fun RecordedCard(
                     ImageRequest.Builder(context)
                         .data(currentThumbnailUrl)
                         .size(coil.size.Size(300, 168))
-                        .crossfade(true)
+                        .crossfade(DeviceProfile.of(context).useImageCrossfade)
                         .memoryCacheKey(currentThumbnailUrl)
                         .diskCacheKey(currentThumbnailUrl)
                         .memoryCachePolicy(CachePolicy.ENABLED)

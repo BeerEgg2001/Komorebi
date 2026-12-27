@@ -81,7 +81,6 @@ class MainRootState {
      * 持っていたが、これは迷子検知と互いに奪い合う形であり廃止した
      * (`docs/design/focus_management.md` の設計方針 F)。
      */
-    var isUpdateDialogVisible by mutableStateOf(false)
 
     // ★ 追加: HTTPS の証明書検証についての初回案内を表示中か (Issue #136)。
     // 1.1.x までは検証を省略していたため、更新した利用者へ一度だけ知らせる。
@@ -101,7 +100,7 @@ class MainRootState {
      */
     val isForegroundOverlayVisible: Boolean
         get() = isSettingsOpen || isAiConciergeOpen || isSyncErrorVisible ||
-                isUpdateDialogVisible || isCertNoticeVisible
+                isCertNoticeVisible
 
     var showAiKeyboardInput by mutableStateOf(false)
     var toastMessage by mutableStateOf<String?>(null)

@@ -12,7 +12,9 @@ import com.beeregg2001.komorebi.data.model.EpgGenre
         Index(value = ["channel_id", "start_time"]),
         Index(value = ["start_time"]),
         Index(value = ["title"]),
-        Index(value = ["series_name"])
+        Index(value = ["series_name"]),
+        Index(value = ["series_id"]),
+        Index(value = ["video_duration"])
     ]
 )
 data class RecordedProgramEntity(

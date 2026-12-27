@@ -1,5 +1,6 @@
 package com.beeregg2001.komorebi.ui.video.components
 
+import com.beeregg2001.komorebi.util.DeviceProfile
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -70,7 +71,6 @@ fun RecordSeriesGridContent(
     val colors = KomorebiTheme.colors
     val isListReady by remember { derivedStateOf { gridState.layoutInfo.visibleItemsInfo.isNotEmpty() } }
     val backendType by settingViewModel.backendType.collectAsState()
-    val isScrollInProgress = gridState.isScrollInProgress
     val upFocusTarget =
         if (isSearchBarVisible) searchInputFocusRequester else backButtonFocusRequester
 
@@ -84,10 +84,8 @@ fun RecordSeriesGridContent(
             val index = seriesList.indexOfFirst { it.representativeVideoId == targetId }
             if (index != -1) {
                 gridState.scrollToItem(maxOf(0, index - 4))
-            } else {
-                gridState.scrollToItem(0)
             }
-        } else if (ticketManager.currentTicket == FocusTicket.LIST_TOP) {
+        } else if (ticketManager.currentTicket == FocusTicket.LIST_TOP && !ticketManager.isStale) {
             gridState.scrollToItem(0)
         }
     }
@@ -138,7 +136,7 @@ fun RecordSeriesGridContent(
                 .onKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown) {
                         if (event.key == Key.DirectionLeft && index % 4 == 0) {
-                            if (!isScrollInProgress) {
+                            if (!gridState.isScrollInProgress) {
                                 onOpenNavPane()
                             }
                             return@onKeyEvent true
@@ -183,7 +181,7 @@ fun RecordSeriesGridContent(
                     AsyncImage(
                         model = ImageRequest.Builder(LocalContext.current)
                             .data(currentThumbnailUrl)
-                            .crossfade(true).build(),
+                            .crossfade(DeviceProfile.of(LocalContext.current).useImageCrossfade).build(),
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,

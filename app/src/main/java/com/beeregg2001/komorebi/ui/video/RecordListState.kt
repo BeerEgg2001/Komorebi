@@ -1,5 +1,6 @@
 package com.beeregg2001.komorebi.ui.video
 
+import com.beeregg2001.komorebi.common.UserNavigation
 import android.util.Log
 import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusRequester
@@ -21,7 +22,17 @@ class FocusTicketManager {
     var forceResetTick by mutableIntStateOf(0)
         private set
 
-    fun issue(ticket: FocusTicket, programId: Int? = null, path: String? = null) {
+    /** 発行のきっかけになった時点の利用者操作。これより後に移動していたらチケットは無効。 */
+    private var issuedGeneration = 0L
+    val isStale: Boolean get() = !UserNavigation.unchangedSince(issuedGeneration)
+
+    fun issue(
+        ticket: FocusTicket,
+        programId: Int? = null,
+        path: String? = null,
+        since: Long = UserNavigation.generation
+    ) {
+        issuedGeneration = since
         targetProgramId = programId
         targetPath = path
         currentTicket = ticket

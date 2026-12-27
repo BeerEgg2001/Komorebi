@@ -2,6 +2,7 @@
 
 package com.beeregg2001.komorebi.ui.home
 
+import com.beeregg2001.komorebi.common.UserNavigation
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.BorderStroke
@@ -240,9 +241,10 @@ fun VideoTabContent(
                 return@LaunchedEffect
             }
 
+            val since = UserNavigation.generation
             delay(300)
             ticketManager.consume(FocusTicket.TARGET_ID)
-            contentFirstItemRequester.safeRequestFocusWithRetry("VideoTabNotFoundFallback")
+            contentFirstItemRequester.safeRequestFocusWithRetry("VideoTabNotFoundFallback") { UserNavigation.unchangedSince(since) }
             onReturnFocusConsumed()
         }
     }

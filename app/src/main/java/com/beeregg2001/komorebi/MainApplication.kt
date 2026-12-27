@@ -6,7 +6,10 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import android.content.ComponentCallbacks2
+import coil.Coil
 import coil.ImageLoader
+import com.beeregg2001.komorebi.util.DeviceProfile
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
@@ -60,7 +63,7 @@ class MainApplication : Application(), Configuration.Provider, ImageLoaderFactor
             }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.25)
+                    .maxSizePercent(DeviceProfile.of(this).imageMemoryCachePercent)
                     .build()
             }
             .diskCache {
@@ -73,7 +76,17 @@ class MainApplication : Application(), Configuration.Provider, ImageLoaderFactor
             .diskCachePolicy(CachePolicy.ENABLED)
             .respectCacheHeaders(false)
             .crossfade(false)
+            // 低スペック端末では不透明な画像を 2 バイト/画素で保持してメモリを節約する
+            .allowRgb565(DeviceProfile.of(this).isLowSpec)
             .build()
+    }
+
+    /** メモリが逼迫したら画像キャッシュを手放す。 */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            Coil.imageLoader(this).memoryCache?.clear()
+        }
     }
 
     // ★ 最新の WorkManager に合わせてプロパティとしてオーバーライドします

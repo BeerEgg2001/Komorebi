@@ -2,6 +2,7 @@
 
 package com.beeregg2001.komorebi.ui.home.components
 
+import com.beeregg2001.komorebi.common.UserNavigation
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
@@ -121,7 +122,7 @@ fun LastWatchedSection(
         ) {
             itemsIndexed(channels, key = { _, it -> "ch_${it.id}" }) { index, channel ->
                 val liveChannel = remember(groupedChannels, channel.id) {
-                    groupedChannels.values.flatten().find { it.id == channel.id }
+                    groupedChannels.values.asSequence().flatten().find { it.id == channel.id }
                 }
 
                 val specificRequester = remember { FocusRequester() }
@@ -130,8 +131,9 @@ fun LastWatchedSection(
                         ticketManager.targetSection == sectionId &&
                         ticketManager.targetItemId == channel.id
                     ) {
+                        val since = UserNavigation.generation
                         delay(150)
-                        specificRequester.safeRequestFocusWithRetry("HomeRestore_LastWatched")
+                        specificRequester.safeRequestFocusWithRetry("HomeRestore_LastWatched") { UserNavigation.unchangedSince(since) }
                         ticketManager.consume(HomeFocusTicket.HOME_RESTORE)
                         homeViewModel.clearFocusMemory()
                     }
@@ -223,8 +225,9 @@ fun HotChannelSection(
                         ticketManager.targetSection == sectionId &&
                         ticketManager.targetItemId == uiState.channel.id
                     ) {
+                        val since = UserNavigation.generation
                         delay(150)
-                        specificRequester.safeRequestFocusWithRetry("HomeRestore_Hot")
+                        specificRequester.safeRequestFocusWithRetry("HomeRestore_Hot") { UserNavigation.unchangedSince(since) }
                         ticketManager.consume(HomeFocusTicket.HOME_RESTORE)
                         homeViewModel.clearFocusMemory()
                     }
@@ -317,8 +320,9 @@ fun WatchHistorySection(
                         ticketManager.targetSection == sectionId &&
                         ticketManager.targetItemId == history.program.id.toString()
                     ) {
+                        val since = UserNavigation.generation
                         delay(150)
-                        specificRequester.safeRequestFocusWithRetry("HomeRestore_History")
+                        specificRequester.safeRequestFocusWithRetry("HomeRestore_History") { UserNavigation.unchangedSince(since) }
                         ticketManager.consume(HomeFocusTicket.HOME_RESTORE)
                         homeViewModel.clearFocusMemory()
                     }
@@ -417,8 +421,9 @@ fun UpcomingReserveSection(
                         ticketManager.targetSection == sectionId &&
                         ticketManager.targetItemId == reserve.id.toString()
                     ) {
+                        val since = UserNavigation.generation
                         delay(150)
-                        specificRequester.safeRequestFocusWithRetry("HomeRestore_Reserve")
+                        specificRequester.safeRequestFocusWithRetry("HomeRestore_Reserve") { UserNavigation.unchangedSince(since) }
                         ticketManager.consume(HomeFocusTicket.HOME_RESTORE)
                         homeViewModel.clearFocusMemory()
                     }
@@ -520,8 +525,9 @@ fun GenrePickupSection(
                         ticketManager.targetSection == sectionId &&
                         ticketManager.targetItemId == program.id
                     ) {
+                        val since = UserNavigation.generation
                         delay(150)
-                        specificRequester.safeRequestFocusWithRetry("HomeRestore_Pickup")
+                        specificRequester.safeRequestFocusWithRetry("HomeRestore_Pickup") { UserNavigation.unchangedSince(since) }
                         ticketManager.consume(HomeFocusTicket.HOME_RESTORE)
                         homeViewModel.clearFocusMemory()
                     }
