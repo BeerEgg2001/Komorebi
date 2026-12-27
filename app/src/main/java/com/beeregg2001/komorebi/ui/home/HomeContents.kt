@@ -2,6 +2,13 @@
 
 package com.beeregg2001.komorebi.ui.home
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.animation.core.Animatable
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
@@ -58,7 +65,6 @@ fun HomeContents(
     externalFocusRequester: FocusRequester,
     onUiReady: () -> Unit = {},
     modifier: Modifier = Modifier,
-    lastFocusedChannelId: String? = null,
     lastFocusedProgramId: String? = null,
     isTopNavFocused: Boolean = false,
     ticketManager: HomeFocusTicketManager,
@@ -127,12 +133,16 @@ fun HomeContents(
 
     LaunchedEffect(isTopNavFocused) { if (isTopNavFocused) pendingHeroInfo = welcomeHeroInfo }
 
-    LaunchedEffect(pendingHeroInfo) {
-        if (pendingHeroInfo != null) {
-            if (isFirstHeroLoad) {
-                currentHeroInfo = pendingHeroInfo!!; isFirstHeroLoad = false
-            } else {
-                delay(300); currentHeroInfo = pendingHeroInfo!!
+    // コンポーズ中に読むと、カーソル移動のたびに画面全体が作り直される
+    LaunchedEffect(Unit) {
+        snapshotFlow { pendingHeroInfo }.collectLatest { info ->
+            if (info != null) {
+                if (isFirstHeroLoad) {
+                    isFirstHeroLoad = false
+                } else {
+                    delay(300)
+                }
+                currentHeroInfo = info
             }
         }
     }
@@ -185,21 +195,6 @@ fun HomeContents(
         } else false
     }
 
-    val layoutInfo = lazyListState.layoutInfo
-    val totalItemsCount = layoutInfo.totalItemsCount
-    val visibleItems = layoutInfo.visibleItemsInfo
-    val scrollProgress by remember(totalItemsCount, visibleItems) {
-        derivedStateOf {
-            if (totalItemsCount == 0 || visibleItems.isEmpty()) 0f
-            else (visibleItems.first().index.toFloat() / totalItemsCount.toFloat()).coerceIn(0f, 1f)
-        }
-    }
-    val animatedScrollProgress by animateFloatAsState(
-        targetValue = scrollProgress,
-        animationSpec = tween(300),
-        label = "ScrollIndicator"
-    )
-
     Column(modifier = modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -207,8 +202,8 @@ fun HomeContents(
                 .weight(0.45f)
                 .padding(start = 48.dp, end = 48.dp, top = 24.dp, bottom = 16.dp)
         ) {
-            HomeHeroDashboard(
-                state = currentHeroInfo,
+            HomeHeroArea(
+                state = { currentHeroInfo },
                 getLogoUrl = getLogoUrl,
                 shouldCropLogo = shouldCropLogo
             )
@@ -325,30 +320,52 @@ fun HomeContents(
                 }
             }
 
-            if (totalItemsCount > 1) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 16.dp, top = 24.dp, bottom = 24.dp)
-                        .width(4.dp)
-                        .fillMaxHeight()
-                        .background(colors.textPrimary.copy(alpha = 0.1f), CircleShape)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(0.3f)
-                            .offset(
-                                y = animateDpAsState(
-                                    targetValue = (layoutInfo.viewportSize.height * 0.7f * animatedScrollProgress).dp,
-                                    animationSpec = tween(150),
-                                    label = "ScrollIndicatorOffset"
-                                ).value
-                            )
-                            .background(colors.textPrimary.copy(alpha = 0.5f), CircleShape)
-                    )
-                }
-            }
+            HomeScrollIndicator(lazyListState, colors.textPrimary)
         }
+    }
+}
+
+/** 表示内容をこの中でだけ読み、切り替えの作り直しを上部の表示に閉じ込める */
+@Composable
+private fun HomeHeroArea(
+    state: () -> HomeHeroInfo,
+    getLogoUrl: suspend (String) -> String,
+    shouldCropLogo: Boolean
+) {
+    HomeHeroDashboard(state = state(), getLogoUrl = getLogoUrl, shouldCropLogo = shouldCropLogo)
+}
+
+/** 右端の位置表示。スクロール位置は描画の段階で読み、画面を作り直さない */
+@Composable
+private fun BoxScope.HomeScrollIndicator(listState: LazyListState, color: Color) {
+    val totalItems by remember(listState) {
+        derivedStateOf { listState.layoutInfo.totalItemsCount }
+    }
+    if (totalItems <= 1) return
+
+    val progress = remember(listState) { Animatable(0f) }
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val total = listState.layoutInfo.totalItemsCount
+            if (total == 0) 0f else listState.firstVisibleItemIndex.toFloat() / total
+        }.collectLatest { progress.animateTo(it, tween(300)) }
+    }
+
+    Box(
+        modifier = Modifier
+            .align(Alignment.CenterEnd)
+            .padding(end = 16.dp, top = 24.dp, bottom = 24.dp)
+            .width(4.dp)
+            .fillMaxHeight()
+            .background(color.copy(alpha = 0.1f), CircleShape)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.3f)
+                // つまみの高さは軌道の 3 割なので、残り 7 割を移動する
+                .graphicsLayer { translationY = size.height / 0.3f * 0.7f * progress.value }
+                .background(color.copy(alpha = 0.5f), CircleShape)
+        )
     }
 }

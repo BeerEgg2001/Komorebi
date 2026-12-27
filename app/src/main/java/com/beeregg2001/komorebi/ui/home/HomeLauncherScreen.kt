@@ -971,8 +971,6 @@ fun HomeLauncherScreen(
                             mirakurunPort = mirakurunPort,
                             tabFocusRequester = ui.tabFocusRequesters[activeRenderIndex],
                             externalFocusRequester = ui.contentFirstItemRequesters[activeRenderIndex],
-                            lastFocusedChannelId = ui.internalLastPlayerChannelId
-                                ?: lastPlayerChannelId,
                             lastFocusedProgramId = lastPlayerProgramId,
                             isTopNavFocused = ui.topNavHasFocus,
                             onUiReady = handleUiReady,
@@ -996,8 +994,9 @@ fun HomeLauncherScreen(
                                 topNavFocusRequester = ui.tabFocusRequesters[activeRenderIndex],
                                 contentFirstItemRequester = ui.contentFirstItemRequesters[activeRenderIndex],
                                 onPlayerStateChanged = { },
-                                lastFocusedChannelId = ui.internalLastPlayerChannelId
-                                    ?: lastPlayerChannelId,
+                                lastFocusedChannelId = {
+                                    ui.internalLastPlayerChannelId ?: lastPlayerChannelId
+                                },
                                 isReturningFromPlayer = isReturningFromPlayer && currentTabLabel == "ライブ",
                                 onReturnFocusConsumed = onReturnFocusConsumed,
                                 reserveViewModel = reserveViewModel,

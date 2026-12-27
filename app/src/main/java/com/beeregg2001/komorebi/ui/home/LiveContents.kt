@@ -2,6 +2,9 @@
 
 package com.beeregg2001.komorebi.ui.home
 
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
+import com.beeregg2001.komorebi.common.UserNavigation
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
@@ -75,7 +78,7 @@ fun LiveContent(
     onFocusChannelChange: (String) -> Unit,
     mirakurunIp: String, mirakurunPort: String, konomiIp: String, konomiPort: String,
     topNavFocusRequester: FocusRequester, contentFirstItemRequester: FocusRequester,
-    onPlayerStateChanged: (Boolean) -> Unit, lastFocusedChannelId: String? = null,
+    onPlayerStateChanged: (Boolean) -> Unit, lastFocusedChannelId: () -> String? = { null },
     isReturningFromPlayer: Boolean = false, onReturnFocusConsumed: () -> Unit = {},
     reserveViewModel: ReserveViewModel,
     timeFormat: String = "24H",
@@ -87,7 +90,7 @@ fun LiveContent(
     val liveRows by channelViewModel.liveRows.collectAsState()
     val listState = rememberLazyListState()
 
-    val rowStates = remember { mutableStateMapOf<String, LazyListState>() }
+    val rowStates = remember { mutableMapOf<String, LazyListState>() }
 
     val targetChannelFocusRequester = remember { FocusRequester() }
     val isPlayerActive = selectedChannel != null
@@ -95,6 +98,8 @@ fun LiveContent(
 
     var pendingChannel by remember { mutableStateOf<UiChannelState?>(null) }
     var focusedChannel by remember { mutableStateOf<UiChannelState?>(null) }
+    // フォーカスを戻す先。復帰処理の時だけ更新し、カーソル移動には追従させない
+    var restoreTargetId by remember { mutableStateOf<String?>(null) }
 
     // ★ 追加: EDCBメイン判定（勢い表記の非表示制御用）
     val backendType by settingsViewModel.backendType.collectAsState(initial = "KONOMITV")
@@ -102,7 +107,8 @@ fun LiveContent(
     LaunchedEffect(aiFocusReturnTick) {
         if (aiFocusReturnTick > 0) {
             delay(150)
-            val targetId = lastFocusedChannelId
+            val targetId = lastFocusedChannelId()
+            restoreTargetId = targetId
             if (targetId != null && liveRows.isNotEmpty()) {
                 var rowIndex = -1
                 var colIndex = -1
@@ -122,8 +128,9 @@ fun LiveContent(
                     listState.scrollToItem(maxOf(0, rowIndex))
                     val rState = rowStates.getOrPut(genreId) { LazyListState() }
                     rState.scrollToItem(maxOf(0, colIndex - 1))
+                    val since = UserNavigation.generation
                     delay(200)
-                    targetChannelFocusRequester.safeRequestFocusWithRetry("LiveChannelAiReturn")
+                    targetChannelFocusRequester.safeRequestFocusWithRetry("LiveChannelAiReturn") { UserNavigation.unchangedSince(since) }
                 } else {
                     contentFirstItemRequester.safeRequestFocusWithRetry("LiveFirstItemAiReturn")
                 }
@@ -134,10 +141,13 @@ fun LiveContent(
         }
     }
 
-    LaunchedEffect(pendingChannel) {
-        if (pendingChannel != null) {
-            delay(300)
-            focusedChannel = pendingChannel
+    // コンポーズ中に読むと、カーソル移動のたびに画面全体が作り直される
+    LaunchedEffect(Unit) {
+        snapshotFlow { pendingChannel }.collectLatest {
+            if (it != null) {
+                delay(300)
+                focusedChannel = it
+            }
         }
     }
 
@@ -167,7 +177,8 @@ fun LiveContent(
 
     LaunchedEffect(isReturningFromPlayer, liveRows.isNotEmpty()) {
         if (isReturningFromPlayer && liveRows.isNotEmpty()) {
-            val targetId = lastFocusedChannelId
+            val targetId = lastFocusedChannelId()
+            restoreTargetId = targetId
             if (targetId != null) {
                 var rowIndex = -1
                 var colIndex = -1
@@ -187,17 +198,20 @@ fun LiveContent(
                     listState.scrollToItem(maxOf(0, rowIndex))
                     val rState = rowStates.getOrPut(genreId) { LazyListState() }
                     rState.scrollToItem(maxOf(0, colIndex - 1))
+                    val since = UserNavigation.generation
                     delay(200)
-                    targetChannelFocusRequester.safeRequestFocusWithRetry("LiveChannelTarget")
+                    targetChannelFocusRequester.safeRequestFocusWithRetry("LiveChannelTarget") { UserNavigation.unchangedSince(since) }
                     onReturnFocusConsumed()
                 } else {
+                    val since = UserNavigation.generation
                     delay(200)
-                    topNavFocusRequester.safeRequestFocusWithRetry("LiveNavFallback")
+                    topNavFocusRequester.safeRequestFocusWithRetry("LiveNavFallback") { UserNavigation.unchangedSince(since) }
                     onReturnFocusConsumed()
                 }
             } else {
+                val since = UserNavigation.generation
                 delay(200)
-                topNavFocusRequester.safeRequestFocusWithRetry("LiveNavFallback")
+                topNavFocusRequester.safeRequestFocusWithRetry("LiveNavFallback") { UserNavigation.unchangedSince(since) }
                 onReturnFocusConsumed()
             }
         }
@@ -222,14 +236,12 @@ fun LiveContent(
                         .weight(0.55f)
                         .padding(start = 48.dp, end = 48.dp, top = 24.dp, bottom = 24.dp)
                 ) {
-                    if (focusedChannel != null) {
-                        HeroDashboard(
-                            uiState = focusedChannel!!,
-                            channelViewModel = channelViewModel,
-                            backendType = backendType, // ★ バックエンドタイプを渡す
-                            timeFormat = timeFormat
-                        )
-                    }
+                    LiveHeroArea(
+                        channel = { focusedChannel },
+                        channelViewModel = channelViewModel,
+                        backendType = backendType, // ★ バックエンドタイプを渡す
+                        timeFormat = timeFormat
+                    )
                 }
 
                 LazyColumn(
@@ -266,7 +278,7 @@ fun LiveContent(
                                 itemsIndexed(
                                     row.channels,
                                     key = { _, item -> item.channel.id }) { index, uiState ->
-                                    val isTarget = uiState.channel.id == lastFocusedChannelId
+                                    val isTarget = uiState.channel.id == restoreTargetId
                                     val isLastItem = index == row.channels.lastIndex
 
                                     CompactChannelCard(
@@ -318,6 +330,19 @@ fun LiveContent(
         //    決定キーはそのリストのonChannelSelect→onChannelClickでメイン画面の選局が起きる)
         // という不具合を起こしていた。
     }
+}
+
+/** 選択中のチャンネルをこの中でだけ読み、作り直しを上部の表示に閉じ込める */
+@RequiresApi(Build.VERSION_CODES.O)
+@Composable
+private fun LiveHeroArea(
+    channel: () -> UiChannelState?,
+    channelViewModel: ChannelViewModel,
+    backendType: String,
+    timeFormat: String
+) {
+    val uiState = channel() ?: return
+    HeroDashboard(uiState, channelViewModel, backendType, timeFormat)
 }
 
 @RequiresApi(Build.VERSION_CODES.O)

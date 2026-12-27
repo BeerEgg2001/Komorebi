@@ -59,7 +59,7 @@ android {
 
     buildTypes {
         release {
-//            isMinifyEnabled = true       // コード圧縮を有効化
+            isMinifyEnabled = true       // R8 による最適化と未使用コードの削除(低性能端末の描画を軽くする)
 //            isShrinkResources = true     // 未使用の画像やリソースも削除
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

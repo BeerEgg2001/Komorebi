@@ -2,6 +2,8 @@
 
 package com.beeregg2001.komorebi.ui.home.components
 
+import com.beeregg2001.komorebi.common.UserNavigation
+import com.beeregg2001.komorebi.util.DeviceProfile
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.BorderStroke
@@ -88,8 +90,9 @@ fun VideoRecentRecordCard(
     val specificRequester = remember { FocusRequester() }
     LaunchedEffect(ticketManager.currentTicket, ticketManager.issueTime) {
         if (ticketManager.currentTicket == FocusTicket.TARGET_ID && program.id == ticketManager.targetProgramId) {
+            val since = UserNavigation.generation
             delay(100)
-            specificRequester.safeRequestFocusWithRetry("Ticket_TARGET_ID_VideoTab")
+            specificRequester.safeRequestFocusWithRetry("Ticket_TARGET_ID_VideoTab") { UserNavigation.unchangedSince(since) }
             ticketManager.consume(FocusTicket.TARGET_ID)
             onReturnFocusConsumed()
         }
@@ -99,7 +102,7 @@ fun VideoRecentRecordCard(
     val imageRequest = remember(currentThumbnailUrl) {
         ImageRequest.Builder(context)
             .data(currentThumbnailUrl)
-            .crossfade(true)
+            .crossfade(DeviceProfile.of(context).useImageCrossfade)
             .memoryCacheKey(currentThumbnailUrl)
             .diskCacheKey(currentThumbnailUrl)
             .memoryCachePolicy(CachePolicy.ENABLED)
@@ -260,8 +263,9 @@ fun VideoWatchHistoryCard(
     val specificRequester = remember { FocusRequester() }
     LaunchedEffect(ticketManager.currentTicket, ticketManager.issueTime) {
         if (ticketManager.currentTicket == FocusTicket.TARGET_ID && videoId == ticketManager.targetProgramId) {
+            val since = UserNavigation.generation
             delay(100)
-            specificRequester.safeRequestFocusWithRetry("Ticket_TARGET_ID_History")
+            specificRequester.safeRequestFocusWithRetry("Ticket_TARGET_ID_History") { UserNavigation.unchangedSince(since) }
             ticketManager.consume(FocusTicket.TARGET_ID)
             onReturnFocusConsumed()
         }
@@ -271,7 +275,7 @@ fun VideoWatchHistoryCard(
     val imageRequest = remember(currentThumbnailUrl) {
         ImageRequest.Builder(context)
             .data(currentThumbnailUrl)
-            .crossfade(true)
+            .crossfade(DeviceProfile.of(context).useImageCrossfade)
             .memoryCacheKey(currentThumbnailUrl)
             .diskCacheKey(currentThumbnailUrl)
             .memoryCachePolicy(CachePolicy.ENABLED)
@@ -403,7 +407,7 @@ fun VideoSeriesCard(
     val imageRequest = remember(currentThumbnailUrl) {
         ImageRequest.Builder(context)
             .data(currentThumbnailUrl)
-            .crossfade(true)
+            .crossfade(DeviceProfile.of(context).useImageCrossfade)
             .memoryCacheKey(currentThumbnailUrl)
             .diskCacheKey(currentThumbnailUrl)
             .memoryCachePolicy(CachePolicy.ENABLED)

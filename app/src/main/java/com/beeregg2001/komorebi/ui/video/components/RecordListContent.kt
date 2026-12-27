@@ -2,6 +2,9 @@
 
 package com.beeregg2001.komorebi.ui.video.components
 
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
 import android.annotation.SuppressLint
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -120,17 +123,19 @@ fun RecordListContent(
     val isAnyMenuOpen = isSideMenuOpen || isDetailVisible
     val menuTransitionState =
         remember { MutableTransitionState(false) }.apply { targetState = isAnyMenuOpen }
-    val isScrollInProgress = listState.isScrollInProgress
 
-    val firstVisibleItemIndex by remember { derivedStateOf { listState.firstVisibleItemIndex } }
-    LaunchedEffect(firstVisibleItemIndex, pagedRecordings.itemCount) {
-        val firstVisibleId = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? Int
-        val requester = if (firstVisibleId != null) {
-            itemFocusRequesters[firstVisibleId] ?: firstItemFocusRequester
-        } else {
-            firstItemFocusRequester
+    LaunchedEffect(listState, pagedRecordings.itemCount) {
+        snapshotFlow { listState.firstVisibleItemIndex }.collectLatest {
+            // 通知すると親画面全体が作り直されるため、スクロールが落ち着くまで待つ
+            delay(250)
+            val firstVisibleId = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? Int
+            val requester = if (firstVisibleId != null) {
+                itemFocusRequesters[firstVisibleId] ?: firstItemFocusRequester
+            } else {
+                firstItemFocusRequester
+            }
+            onTopBarDownRequesterChanged(requester)
         }
-        onTopBarDownRequesterChanged(requester)
     }
 
     LaunchedEffect(ticketManager.currentTicket, ticketManager.issueTime) {
@@ -141,10 +146,8 @@ fun RecordListContent(
             }
             if (index != null) {
                 listState.scrollToItem(maxOf(0, index - 1))
-            } else {
-                listState.scrollToItem(0)
             }
-        } else if (ticketManager.currentTicket == FocusTicket.LIST_TOP) {
+        } else if (ticketManager.currentTicket == FocusTicket.LIST_TOP && !ticketManager.isStale) {
             listState.scrollToItem(0)
         }
     }
@@ -222,10 +225,10 @@ fun RecordListContent(
                             .onKeyEvent { event ->
                                 if (event.type == KeyEventType.KeyDown) {
                                     if (event.key == Key.DirectionRight) {
-                                        if (!isScrollInProgress) onSideMenuStateChange(true)
+                                        if (!listState.isScrollInProgress) onSideMenuStateChange(true)
                                         return@onKeyEvent true
                                     } else if (event.key == Key.DirectionLeft) {
-                                        if (!isScrollInProgress) onOpenNavPane()
+                                        if (!listState.isScrollInProgress) onOpenNavPane()
                                         return@onKeyEvent true
                                     }
                                     if (event.key == Key.Back || event.key == Key.Escape) {

@@ -2,6 +2,10 @@
 
 package com.beeregg2001.komorebi.ui.main
 
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -31,9 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.beeregg2001.komorebi.ui.theme.ProvideUiScale
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.tv.material3.*
 import com.beeregg2001.komorebi.common.AppStrings
@@ -149,23 +151,20 @@ fun RobustUpdateDialog(
     // 固定で300ms待ってから要求していたが、配置を待って当てれば待ち時間は不要。
     LaunchedEffect(Unit) { confirmRequester.requestFocusWhenReady(TAG_UPDATE_DIALOG) }
 
-    // フォーカスが裏へ抜けてしまった場合でも閉じられるようにする最終防衛線。
-    // Compose のキーイベントはフォーカス要素とその祖先にしか届かないため、
-    // 各要素への onKeyEvent ではなく BackHandler で受ける。
-    BackHandler { onDismiss() }
-
-    // 以前は「フォーカスを失ったら150ms後に奪い返す」自前の復帰処理を持っていたが、
-    // ホーム画面側のフォーカス迷子検知と互いに奪い合う形になるため廃止した
-    // (docs/design/focus_management.md の設計方針 F)。
-    // 代わりに MainRootState.isUpdateDialogVisible へ登録し、表示中は背面ツリーを
-    // フォーカス不可にして「そもそも奪われない」ようにしている。
+    // 同じツリーに重ねて描くと、フォーカスが背面に残ったときに決定キーや戻るキーが
+    // 背面側へ届き、閉じられなくなる。別ウィンドウにしてキー入力ごと分離する。
+    // 戻るキーは onDismissRequest で受ける。
+    val density = LocalDensity.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+    ) {
+    // Dialog は独自の密度を持つため、アプリの表示倍率を引き継ぐ
+    CompositionLocalProvider(LocalDensity provides density) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.8f))
-            .zIndex(1000f)
-            .focusGroup()
-            .focusProperties { exit = { FocusRequester.Cancel } },
+            .background(Color.Black.copy(alpha = 0.8f)),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -259,6 +258,8 @@ fun RobustUpdateDialog(
                 }
             }
         }
+    }
+    }
     }
 }
 

@@ -370,12 +370,6 @@ fun MainRootScreen(
         state.isCertNoticeVisible = !certNoticeShown && isSettingsInitialized
     }
 
-    // アップデート案内ダイアログも同様に、表示条件をここで一元化しておく。
-    // 実際の描画は MainRootDialogs 側だが、背面ツリーのフォーカスを止める判定
-    // (MainRootState.isForegroundOverlayVisible) がこの値を見る。
-    LaunchedEffect(updateState) {
-        state.isUpdateDialogVisible = updateState is UpdateState.UpdateAvailable
-    }
     val isEpgReady by epgViewModel.isInitialLoadComplete.collectAsState()
 
     val mirakurunIp by settingsViewModel.mirakurunIp.collectAsState(initial = "")

@@ -26,3 +26,23 @@
 
 # Ktor内部のデバッグ機能関連の欠落警告を無視する
 -dontwarn io.ktor.util.debug.**
+
+# 3. 難読化はしない。速度に効くのは最適化と削除の方で、難読化すると
+#    Gson のフィールド名・JNI・クラッシュログの読み取りで問題が出やすい。
+-dontobfuscate
+
+# 4. Gson がリフレクションで読み書きするクラス
+-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
+-keep class com.beeregg2001.komorebi.data.** { *; }
+-keepclassmembers class com.beeregg2001.komorebi.** { <fields>; }
+-keep class * extends com.google.gson.reflect.TypeToken { *; }
+
+# 5. リフレクションや JNI から呼ばれるライブラリ
+-keep class org.videolan.** { *; }
+-keep class master.flame.** { *; }
+-keep class tv.cjump.** { *; }
+-keep class jcifs.** { *; }
+-dontwarn jcifs.**
+-dontwarn org.ietf.jgss.**
+-dontwarn javax.**
+-dontwarn org.slf4j.**

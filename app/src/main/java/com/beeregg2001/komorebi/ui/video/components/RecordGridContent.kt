@@ -1,5 +1,8 @@
 package com.beeregg2001.komorebi.ui.video.components
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import com.beeregg2001.komorebi.common.UserNavigation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
@@ -82,16 +85,16 @@ fun RecordGridContent(
             // 🌟 修正2: else ブロック( scrollToItem(0) )を削除。
             // データがまだロードされていない時に強制的に一番上に戻されてしまうバグを防止します。
 
-        } else if (ticketManager.currentTicket == FocusTicket.LIST_TOP) {
+        } else if (ticketManager.currentTicket == FocusTicket.LIST_TOP && !ticketManager.isStale) {
             gridState.scrollToItem(0)
         }
     }
 
     var isFastScrolling by remember { mutableStateOf(false) }
-    val isScrollInProgress = gridState.isScrollInProgress
 
-    LaunchedEffect(isScrollInProgress) {
-        if (isScrollInProgress) {
+    val scrolling by remember(gridState) { derivedStateOf { gridState.isScrollInProgress } }
+    LaunchedEffect(scrolling) {
+        if (scrolling) {
             delay(300); isFastScrolling = true
         } else {
             isFastScrolling = false
@@ -134,8 +137,9 @@ fun RecordGridContent(
                     val ticket = ticketManager.currentTicket
                     if (ticket == FocusTicket.TARGET_ID && program.id == ticketManager.targetProgramId) {
                         // 🌟 修正4: スクロールやレイアウトが完了するのを少し待ってから確実にフォーカスを要求する
+                        val since = UserNavigation.generation
                         delay(100)
-                        specificRequester.safeRequestFocusWithRetry("Ticket_TARGET_ID_Grid")
+                        specificRequester.safeRequestFocusWithRetry("Ticket_TARGET_ID_Grid") { UserNavigation.unchangedSince(since) }
                         ticketManager.consume(FocusTicket.TARGET_ID)
                     }
                 }
@@ -146,7 +150,7 @@ fun RecordGridContent(
                         .focusProperties { left = FocusRequester.Cancel }
                         .onKeyEvent { event ->
                             if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionLeft) {
-                                if (!isScrollInProgress) {
+                                if (!gridState.isScrollInProgress) {
                                     onOpenNavPane()
                                 }
                                 return@onKeyEvent true

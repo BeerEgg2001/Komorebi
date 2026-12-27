@@ -35,6 +35,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
+import com.beeregg2001.komorebi.util.DeviceProfile
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -393,8 +394,12 @@ fun rememberManagedExoPlayer(
         val allocator = DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE)
         val loadControl = DefaultLoadControl.Builder()
             .setAllocator(allocator)
-            .setTargetBufferBytes(150 * 1024 * 1024)
-            .setBufferDurationsMs(30000, 120000, 2500, 5000)
+            .setTargetBufferBytes(DeviceProfile.of(context).videoBufferBytes)
+            .setBufferDurationsMs(
+                DeviceProfile.of(context).videoMinBufferMs,
+                DeviceProfile.of(context).videoMaxBufferMs,
+                2500, 5000
+            )
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 

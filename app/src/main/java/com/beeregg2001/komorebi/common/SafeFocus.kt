@@ -45,8 +45,11 @@ suspend fun FocusRequester.safeRequestFocusWithRetry(
     delayMillis: Long = 100,
     shouldContinue: () -> Boolean = { true }
 ): Boolean {
+    val since = UserNavigation.generation
     for (i in 0 until maxRetries) {
         if (!shouldContinue()) return false
+        // 再試行を待つ間に利用者が移動していたら、引き戻さない
+        if (i > 0 && !UserNavigation.unchangedSince(since)) return false
         try {
             if (this.requestFocus()) {
                 if (i > 0) Log.i(tag, "Focus successfully attached after ${i + 1} attempts.")
@@ -119,8 +122,10 @@ suspend fun FocusRequester.requestFocusWhenReady(
     maxFrames: Int = 10,
     shouldContinue: () -> Boolean = { true }
 ): Boolean {
+    val since = UserNavigation.generation
     repeat(maxFrames) { attempt ->
         if (!shouldContinue()) return false
+        if (attempt > 0 && !UserNavigation.unchangedSince(since)) return false
         if (tryRequestFocus()) {
             if (attempt > 0) {
                 Log.i(tag, "フォーカスを取得しました（${attempt + 1}フレーム目）")

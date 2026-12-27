@@ -1,5 +1,7 @@
 package com.beeregg2001.komorebi
 
+import com.beeregg2001.komorebi.common.UserNavigation
+import android.view.KeyEvent
 import android.os.Bundle
 import android.annotation.SuppressLint
 import androidx.activity.ComponentActivity
@@ -23,6 +25,13 @@ import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in DIRECTION_KEYS) {
+            UserNavigation.onDirectionKey()
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     // Hiltが自動的にRepositoryを注入済みのViewModelを作成します
     // これらはlazyプロパティであり、アクセスされる（MainRootScreenに渡される）までインスタンス化されません。
@@ -96,3 +105,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+private val DIRECTION_KEYS = setOf(
+    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT
+)

@@ -20,6 +20,7 @@ import com.beeregg2001.komorebi.util.UpdateState
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -219,47 +220,28 @@ class HomeViewModel @Inject constructor(
 
             val types = listOf("GR", "BS", "CS")
 
-            val allPrograms = types.map { type ->
-                async {
-                    epgRepository.getEpgDataStream(startSearch, endSearch, type)
-                        .take(1)
-                        .map { it.getOrNull() ?: emptyList() }
-                        .firstOrNull() ?: emptyList()
+            // 放送波は並列ではなく順番に取得する（同時展開によるメモリ圧迫を避けるため）。
+            // 後段で使う「選択ジャンル」と「野球中継の候補」に合う番組だけを残す。
+            val allPrograms = mutableListOf<EpgChannelWrapper>()
+            for (type in types) {
+                val loaded = try {
+                    epgRepository.loadOnce(startSearch, endSearch, type) { prog ->
+                        (prog.genres?.any { it.major.contains(genre) } == true) ||
+                            isBaseballCandidate(prog)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("HomeViewModel", "Failed to load EPG for $type. Skipping.", e)
+                    emptyList()
                 }
-            }.awaitAll().flatten()
+                allPrograms += loaded
+            }
 
             cachedBaseballPrograms = withContext(Dispatchers.Default) {
                 allPrograms.flatMap { wrapper ->
                     wrapper.programs.map { it to wrapper.channel }
-                }.filter { (prog, _) ->
-                    val isSports = prog.genres?.any { it.major.contains("スポーツ") } == true
-                    if (!isSports) return@filter false
-
-                    val isBaseballGenre =
-                        prog.genres?.any { it.middle?.contains("野球") == true } == true || prog.title.contains(
-                            "プロ野球"
-                        )
-                    if (!isBaseballGenre) return@filter false
-
-                    val excludeKeywords = listOf(
-                        "特集", "ヴィンテージ", "ハイライト", "ダイジェスト", "ニュース",
-                        "名勝負", "傑作選", "セレクション", "トラリンク", "ガンガン！",
-                        "伝説", "回顧", "すぽると", "熱闘", "プロ野球ニュース"
-                    )
-                    if (excludeKeywords.any { prog.title.contains(it) }) return@filter false
-
-                    val matchKeywords =
-                        listOf("中継", "対", "×", "vs", "戦", "生放送", "LIVE", "L！VE")
-                    matchKeywords.any { keyword ->
-                        prog.title.contains(
-                            keyword,
-                            ignoreCase = true
-                        ) || prog.description.contains(
-                            keyword,
-                            ignoreCase = true
-                        )
-                    }
-                }
+                }.filter { (prog, _) -> isBaseballCandidate(prog) }
             }
 
             _genrePickupPrograms.value =
@@ -287,6 +269,40 @@ class HomeViewModel @Inject constructor(
                     fetchAllTypeGenrePickup()
                 }
             }
+        }
+    }
+
+    /**
+     * 野球中継の候補かどうか（スポーツジャンルで、中分類に野球を含むかタイトルにプロ野球を含み、
+     * 除外キーワードを含まず、対戦・中継などの語を含む番組）。
+     */
+    private fun isBaseballCandidate(prog: EpgProgram): Boolean {
+        val isSports = prog.genres?.any { it.major.contains("スポーツ") } == true
+        if (!isSports) return false
+
+        val isBaseballGenre =
+            prog.genres?.any { it.middle?.contains("野球") == true } == true || prog.title.contains(
+                "プロ野球"
+            )
+        if (!isBaseballGenre) return false
+
+        val excludeKeywords = listOf(
+            "特集", "ヴィンテージ", "ハイライト", "ダイジェスト", "ニュース",
+            "名勝負", "傑作選", "セレクション", "トラリンク", "ガンガン！",
+            "伝説", "回顧", "すぽると", "熱闘", "プロ野球ニュース"
+        )
+        if (excludeKeywords.any { prog.title.contains(it) }) return false
+
+        val matchKeywords =
+            listOf("中継", "対", "×", "vs", "戦", "生放送", "LIVE", "L！VE")
+        return matchKeywords.any { keyword ->
+            prog.title.contains(
+                keyword,
+                ignoreCase = true
+            ) || prog.description.contains(
+                keyword,
+                ignoreCase = true
+            )
         }
     }
 

@@ -67,6 +67,12 @@ class EpgViewModel @OptIn(UnstableApi::class)
     private val epgMemoryCache = mutableMapOf<String, List<EpgChannelWrapper>>()
     private val logoMemoryCache = mutableMapOf<String, List<String>>()
 
+    /** 現在表示中の放送波以外のメモリキャッシュを破棄する。 */
+    private fun keepOnlyMemoryCache(channelType: String) {
+        epgMemoryCache.keys.retainAll { it == channelType }
+        logoMemoryCache.keys.retainAll { it == channelType }
+    }
+
     private var fullEpgData: List<EpgChannelWrapper> = emptyList()
     private var fullLogoUrls: List<String> = emptyList()
     private var currentTargetTime: OffsetDateTime = OffsetDateTime.now()
@@ -275,14 +281,13 @@ class EpgViewModel @OptIn(UnstableApi::class)
         val start = now.withHour(0).withMinute(0).withSecond(0).withNano(0)
         val end = now.plusDays(7)
 
+        // 放送波ごとの取得は並列にせず、順番に処理する（同時展開によるメモリ圧迫を避けるため）
         viewModelScope.launch(Dispatchers.IO) {
-            availableTypes.map { type ->
-                async {
-                    if (!repository.hasCacheForType(type)) {
-                        repository.fetchAndCacheEpgDataSilently(start, end, type)
-                    }
+            for (type in availableTypes) {
+                if (!repository.hasCacheForType(type)) {
+                    repository.fetchAndCacheEpgDataSilently(start, end, type)
                 }
-            }.awaitAll()
+            }
         }
     }
 
@@ -325,6 +330,9 @@ class EpgViewModel @OptIn(UnstableApi::class)
             val start = now.withHour(0).withMinute(0).withSecond(0).withNano(0)
             val end = now.plusDays(7)
 
+            // メモリキャッシュは現在表示中の放送波だけを残す
+            keepOnlyMemoryCache(typeToFetch)
+
             // ★ 修正: メモリキャッシュがあれば即座にUIへ反映（Loadingスピナーすら出さない）
             if (epgMemoryCache.containsKey(typeToFetch)) {
                 fullEpgData = epgMemoryCache[typeToFetch]!!
@@ -340,6 +348,7 @@ class EpgViewModel @OptIn(UnstableApi::class)
             repository.getEpgDataStream(start, end, typeToFetch).collect { result ->
                 result.onSuccess { data ->
                     fullEpgData = data
+                    keepOnlyMemoryCache(typeToFetch)
                     epgMemoryCache[typeToFetch] = data
                     // ★ 時刻解析メモが無制限に膨らまないよう、元データ更新時に破棄する
                     if (timeParseCache.size > 100_000) timeParseCache.clear()

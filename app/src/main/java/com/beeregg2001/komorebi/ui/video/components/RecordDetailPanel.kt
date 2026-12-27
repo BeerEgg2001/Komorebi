@@ -1,5 +1,6 @@
 package com.beeregg2001.komorebi.ui.video.components
 
+import com.beeregg2001.komorebi.util.DeviceProfile
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.focusable
@@ -118,7 +119,7 @@ fun RecordDetailPanel(
             ) {
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current).data(currentThumbnailUrl)
-                        .crossfade(true).build(),
+                        .crossfade(DeviceProfile.of(LocalContext.current).useImageCrossfade).build(),
                     contentDescription = null,
                     modifier = Modifier
                         .width(160.dp)
